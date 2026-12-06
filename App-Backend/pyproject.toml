@@ -3,16 +3,26 @@ name = "claim-processing-app"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "alembic>=1.13",
-    "chromadb>=0.5",
-    "fastapi>=0.115",
-    "httpx>=0.27",
-    "pgvector>=0.3",
-    "pytest>=8.0",
-    "python-multipart>=0.0.9",
-    "ruff>=0.17.6",
-    "sentence-transformers>=3.0",
-    "sqlalchemy>=2.0",
-    "ty>=1.2.0",
-    "uvicorn[standard]>=0.30",
+    "alembic>=1.16,<2",
+    "argon2-cffi>=23.1,<26",
+    "fastapi>=0.115,<1",
+    "email-validator>=2.2,<3",
+    "pg8000>=1.31,<2",
+    "pgvector>=0.4,<1",
+    "pillow>=11,<13",
+    "pydantic-settings>=2.8,<3",
+    "pypdf>=5,<7",
+    "python-multipart>=0.0.20,<1",
+    "sqlalchemy>=2.0.40,<3",
+    "uvicorn[standard]>=0.34,<1",
 ]
+
+[dependency-groups]
+dev = ["httpx>=0.27,<1", "pytest>=8,<10", "ruff>=0.11,<1", "ty>=0.0.1,<1"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+per-file-ignores = { "app/schemas/ai_outputs.py" = ["E702"], "app/services/coverage_rules.py" = ["E702"] }
