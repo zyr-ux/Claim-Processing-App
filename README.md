@@ -1,15 +1,28 @@
-# AI Assistant Project Assignments
-Two independent production-style educational builds: Motor Insurance Claim Processing and Enterprise IT Helpdesk Support. Both require FastAPI, Pydantic v2, PostgreSQL, persistent case/ticket data, RAG, query rewriting, reranking, realistic allowlisted tools, scoped memory, evaluation and human approval.
+# Clearpath Motor Claims
 
-## Technology choices
-Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, PostgreSQL, pytest. Choose either ChromaDB or PostgreSQL + pgvector for vector retrieval. Keep the backend behind the same `VectorStore` interface. Use an LLM/embedding provider adapter and configure credentials in `.env`; never commit secrets.
+Clearpath is a local motor insurance claim demo. A claimant submits evidence, an assigned handler prepares a cited assessment, and a supervisor records a human review decision. Claimants can sign back in to track progress and see the assessment. Estimates are indicative, not settlement offers.
 
-## Non-negotiable design rules
-- LLMs extract, classify, retrieve, explain and propose. Deterministic Python services calculate coverage, deductible, limits, priority, SLA, permissions and state transitions.
-- Mutating tools validate actor, ownership, role, state, idempotency and reason; write audit events.
-- Memory is scoped, sourced, time-aware and inspectable. Never store passwords, OTPs, tokens or speculative facts.
-- Store uploads in object storage, not database blobs; persist opaque object keys and metadata.
-- Treat prompts, retrieved documents, uploaded content and tool outputs as untrusted.
-- Use synthetic data only. Policy packs are fictional project rules, not real insurance/company policies.
+| Project | Responsibility |
+| --- | --- |
+| [Backend](App-Backend/README.md) | FastAPI, PostgreSQL/pgvector, private evidence, assessments, and audit history |
+| [Frontend](App-Frontend-Web/README.md) | React and TypeScript workspaces for claimants, handlers, and supervisors |
 
-Read each `PROBLEM_STATEMENT.md`, then `POLICY_PACK/` and `IMPLEMENTATION_GUIDE.md`. The scaffold deliberately leaves domain implementations as TODOs; students must implement and test them.
+## Run the demo
+
+1. Follow the [backend setup](App-Backend/README.md#run-with-docker-compose), including the demo seed command.
+2. Start the separate [frontend Compose stack](App-Frontend-Web/README.md#run-with-docker-compose) and open http://127.0.0.1:8080.
+3. Sign in below. Use the seeded vehicle **DEMO1234** to start a claim. Sign out before switching roles.
+
+## Demo sign-ins
+
+**Password for all three accounts: `password`.**
+
+| Role | Email |
+| --- | --- |
+| Claimant | `claim.user@example.com` |
+| Handler (adjuster) | `handler@example.com` |
+| Supervisor | `supervisor@example.com` |
+
+These are public credentials for local development only. Use synthetic claims and evidence. There is no public signup.
+
+See the [walkthrough](App-Frontend-Web/README.md#walk-through-a-claim), [API examples](App-Backend/docs/api-examples.md), and [project plan](PLAN.md).
