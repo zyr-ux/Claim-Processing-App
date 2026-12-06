@@ -46,7 +46,7 @@ def calculate_estimate(
         parts = _decimal(rate.get("parts_inr"))
         hours = _decimal(rate.get("labour_hours"))
         hourly_rate = _decimal(rate.get("labour_rate_inr_per_hour"))
-        if None in (parts, hours, hourly_rate):
+        if parts is None or hours is None or hourly_rate is None:
             unknown_items.append(item)
             lines.append(
                 {
@@ -75,11 +75,8 @@ def calculate_estimate(
     excess_values = [_decimal(value) for value in (standard_excess, voluntary_excess, special_excess)]
     if any(value is not None and value < 0 for value in excess_values):
         raise ValueError("Excess values must be non-negative amounts")
-    total_excess = (
-        _money(sum(excess_values, Decimal(0)))
-        if all(value is not None for value in excess_values)
-        else None
-    )
+    known_excess = [value for value in excess_values if value is not None]
+    total_excess = _money(sum(known_excess, Decimal(0))) if len(known_excess) == len(excess_values) else None
     net_before_limit = max(Decimal(0), gross - total_excess) if total_excess is not None else None
     remaining = _decimal(remaining_limit) if remaining_limit is not None else None
     if remaining is not None and remaining < 0:

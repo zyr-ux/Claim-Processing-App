@@ -20,7 +20,7 @@ variables in `.env` and run `docker compose run --rm api python -m app.seed_demo
 PostgreSQL, private uploads and model downloads persist in separate named volumes.
 Use `docker compose down` to stop the stack without removing those volumes.
 
-### Run the M0–M3 acceptance checks
+### Run the backend acceptance checks
 
 Use a separate Compose project and unused host ports for this synthetic suite:
 set `COMPOSE_PROJECT_NAME=claims-acceptance`, `CLAIMS_API_PORT=18000` and
@@ -30,23 +30,40 @@ retrieval run downloads the pinned CPU models.
 
 ```sh
 docker compose cp ../PLAN.md api:/tmp/PLAN.md
-docker compose cp tests/test_milestones.py api:/tmp/test_milestones.py
-docker compose cp tests/test_deterministic_rules.py api:/tmp/test_deterministic_rules.py
+docker compose cp tests api:/tmp/tests
 docker compose exec -T db createdb -U app claims_readiness_check
 docker compose exec -T \
   -e CLAIMS_TEST_API=http://127.0.0.1:8000/api/v1/ \
   -e CLAIMS_TEST_PLAN=/tmp/PLAN.md -e CLAIMS_RESTART_RECORD=/tmp/claim.json \
   -e CLAIMS_TEST_EMPTY_DB=claims_readiness_check \
-  api python -m pytest -p no:cacheprovider -qs /tmp/test_milestones.py /tmp/test_deterministic_rules.py
+  api python -m pytest -p no:cacheprovider -qs /tmp/tests
 docker compose restart db api
 docker compose up -d --wait api
 docker compose exec -T -e CLAIMS_TEST_API=http://127.0.0.1:8000/api/v1/ \
   -e CLAIMS_VERIFY_RESTART=/tmp/claim.json \
-  api python -m pytest -p no:cacheprovider -q /tmp/test_milestones.py -k restart
+  api python -m pytest -p no:cacheprovider -q /tmp/tests/integration/test_persistence.py::test_claim_and_evidence_survive_restart
 ```
 
-Use a fresh name for the readiness database on subsequent runs; it must start
-without a schema.
+Run the unit suite without a database or provider with
+`uv run python -m pytest tests/unit`. The integration suite lives in
+[`tests/integration`](tests/integration); run it serially against a disposable
+Compose stack because rate-card activation is global. Use a fresh name for
+the readiness database on subsequent runs; it must start without a schema.
+
+## M5 memory and API handoff
+
+The versioned OpenAPI contract is served at `/api/v1/openapi.json`; representative
+workflow and error examples are in [`docs/api-examples.md`](docs/api-examples.md).
+Claimant-confirmed memory is opt-in, limited to approved fields, scoped to its
+owner or claim, expires within 365 days, and can be inspected, corrected or
+deleted. Recent chat context is limited to eight messages and 8,000 characters
+and expires after 30 days. Expired records are purged by the API worker.
+
+Apply migrations with `uv run python -m alembic upgrade head`; the current
+schema head is `0008`. Set synthetic seed accounts before running the full
+Compose acceptance suite described above. Live Gemini provider validation
+requires a configured `GOOGLE_API_KEY` and remains separate from deterministic
+provider-fixture checks.
 
 ## Local setup
 

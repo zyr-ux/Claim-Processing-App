@@ -157,6 +157,8 @@ def _dispatch(
             reason=payload.reason,
         )
     if name == "create_review_decision":
+        if idempotency_key is None:
+            raise HTTPException(status_code=403, detail="Review decisions require an idempotency key")
         review_payload = ReviewDecisionInput(**payload.model_dump(exclude={"claim_id"}))
         return claim_tools.create_review_decision(
             db,

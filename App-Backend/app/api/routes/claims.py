@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import Actor, get_actor, require_csrf, require_roles
-from app.db.models import AuditEvent, Claim, ClaimAssessment, EvidenceRequest, User
+from app.db.models import AuditEvent, Claim, ClaimAssessment, EvidenceRequest, ReviewDecision, User
 from app.db.session import get_db
 from app.schemas.claim import (
     AssignmentInput,
@@ -147,6 +147,22 @@ def create_claim_review_decision(
         raise HTTPException(status_code=403, detail="Only supervisors can decide reviews")
     claim = get_scoped_claim(db, actor, claim_id, for_update=True)
     return decide_review(db, actor, claim, payload, idempotency_key)
+
+
+@router.get("/{claim_id}/review-decisions", response_model=list[ReviewDecisionRead])
+def list_claim_review_decisions(
+    claim_id: str,
+    actor: Actor = Depends(require_roles("adjuster", "supervisor")),
+    db: Session = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=100),
+):
+    get_scoped_claim(db, actor, claim_id)
+    return list(db.scalars(
+        select(ReviewDecision)
+        .where(ReviewDecision.claim_id == claim_id)
+        .order_by(ReviewDecision.created_at.desc(), ReviewDecision.id.desc())
+        .limit(limit)
+    ))
 
 
 def add_audit(

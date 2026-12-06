@@ -3,24 +3,10 @@
 .env.*
 !.env.example
 
-# Python
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-
-# Caches and test output
-.cache/
-.pytest_cache/
-.ruff_cache/
-.coverage*
-htmlcov/
-
 # Local runtime data
 /data/postgres/
 /data/models/
 *.log
-App-Backend/.uploads/
 
 # Local development docs
 PLAN.md

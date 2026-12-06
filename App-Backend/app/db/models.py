@@ -239,6 +239,56 @@ class ReferenceImportJob(Base):
 AIJob = ReferenceImportJob
 
 
+class GovernedMemory(Base):
+    __tablename__ = "governed_memories"
+    __table_args__ = (
+        CheckConstraint("scope_type IN ('user', 'claim')", name="ck_memory_scope_type"),
+        CheckConstraint(
+            "(scope_type = 'claim' AND claim_id = scope_id) OR "
+            "(scope_type = 'user' AND claim_id IS NULL AND scope_id = owner_id)",
+            name="ck_memory_scope_owner",
+        ),
+        CheckConstraint("confidence BETWEEN 0 AND 1", name="ck_memory_confidence"),
+        CheckConstraint("consent_granted", name="ck_memory_consent"),
+        Index("ix_memory_scope_active", "scope_type", "scope_id", "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    scope_type: Mapped[str] = mapped_column(String(10))
+    scope_id: Mapped[str] = mapped_column(String(36), index=True)
+    claim_id: Mapped[str | None] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(64))
+    value: Mapped[dict[str, Any]] = mapped_column(JSON)
+    source_type: Mapped[str] = mapped_column(String(32))
+    source_id: Mapped[str] = mapped_column(String(36))
+    confidence: Mapped[float] = mapped_column(default=1.0)
+    consent_granted: Mapped[bool] = mapped_column(Boolean)
+    sensitivity: Mapped[str] = mapped_column(String(20), default="standard")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ChatTurn(Base):
+    __tablename__ = "chat_turns"
+    __table_args__ = (
+        CheckConstraint("role IN ('user', 'assistant')", name="ck_chat_turn_role"),
+        UniqueConstraint("job_id", "role", name="uq_chat_turn_job_role"),
+        Index("ix_chat_turn_context", "claim_id", "actor_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    claim_id: Mapped[str] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("reference_import_jobs.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class ReviewDecision(Base):
     __tablename__ = "review_decisions"
     __table_args__ = (

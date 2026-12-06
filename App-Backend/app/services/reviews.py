@@ -28,7 +28,10 @@ def decide_review(
         payload.model_dump(mode="json"),
     )
     if replay.response_body is not None:
-        return ReviewDecisionRead.model_validate(replay.response_body)
+        decision = db.get(ReviewDecision, replay.response_body["id"])
+        if decision is None:
+            raise HTTPException(status_code=409, detail="Review replay is unavailable")
+        return decision
     if actor.role != "supervisor":
         raise HTTPException(status_code=403, detail="Only supervisors can decide reviews")
     allowed_states = {"pending_review", "escalated"}

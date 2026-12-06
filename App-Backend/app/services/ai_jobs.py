@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.dependencies import Actor
 from app.agents.claim_assistant import handle_claim_question
-from app.db.models import AIJob, Evidence, User
+from app.db.models import AIJob, ChatTurn, Evidence, User
 from app.repositories.claims import get_scoped_claim
 from app.schemas.ai_outputs import AssessmentNarrative, DamageAnalysis
 from app.services.assessments import create_assessment
@@ -17,6 +17,7 @@ from app.schemas.assessment import AssessmentInput
 from app.retrieval.retriever import retrieve_policy_context
 from app.retrieval.query_rewriter import rewrite_policy_query
 from app.core.config import get_settings
+from app.memory.short_term import build_short_term_context
 
 AI_JOB_KINDS = {"chat", "assessment", "image_observation"}
 SAFE_JOB_ERRORS = {
@@ -59,13 +60,28 @@ def enqueue_ai_job(db: Session, actor: Actor, claim_id: str, kind: str, key: str
     if settings.ai_daily_budget == 0 or jobs_today >= settings.ai_daily_budget:
         raise HTTPException(status_code=429, detail="AI job budget is exhausted")
     if kind == "chat":
+        history = list(db.scalars(select(ChatTurn).where(
+            ChatTurn.claim_id == claim.id,
+            ChatTurn.actor_id == actor.id,
+            ChatTurn.expires_at > datetime.now(UTC),
+        ).order_by(ChatTurn.created_at.desc()).limit(16)))
+        history.reverse()
         data = {**data, "context": {
             "status": claim.status, "incident_type": claim.incident_type,
             "incident_date": claim.incident_date.isoformat(), "review_flags": claim.review_flags,
+            "recent_conversation": build_short_term_context(
+                [{"role": turn.role, "content": turn.content} for turn in history]
+            ),
         }}
     job = AIJob(actor_id=actor.id, claim_id=claim.id, kind=kind, idempotency_key=key,
                 claim_revision=claim.revision, input_data=data)
     db.add(job)
+    db.flush()
+    if kind == "chat":
+        db.add(ChatTurn(
+            claim_id=claim.id, actor_id=actor.id, job_id=job.id, role="user",
+            content=data["question"], expires_at=datetime.now(UTC) + timedelta(days=30),
+        ))
     db.commit()
     db.refresh(job)
     return job
@@ -141,6 +157,13 @@ def _run_locked(session_factory: sessionmaker, job_id: str) -> None:
                 return
             if kind == "assessment":
                 result.update(_publish_assessment(db, actor, claim_id, job_id, payload))
+            elif kind == "chat":
+                db.add(ChatTurn(
+                    claim_id=claim_id, actor_id=actor_id, job_id=job_id,
+                    role="assistant",
+                    content=result["proposal"]["plain_language_summary"],
+                    expires_at=datetime.now(UTC) + timedelta(days=30),
+                ))
             job.status = "succeeded"
             job.result = {"provider": "google-genai", "model": settings.ai_model, **result}
             job.error_code = None

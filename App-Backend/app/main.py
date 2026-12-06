@@ -4,6 +4,8 @@ import asyncio
 from contextlib import suppress
 from app.services.reference_jobs import recover_reference_jobs
 from app.services.ai_jobs import recover_ai_jobs
+from app.memory.long_term import purge_expired_memory
+from app.memory.short_term import purge_expired_chat_turns
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +19,7 @@ from app.api.routes.claims import router as claims_router
 from app.api.routes.evidence import router as evidence_router
 from app.api.routes.health import router as health_router
 from app.api.routes.tools import router as tools_router
+from app.api.routes.memory import router as memory_router
 from app.core.config import Settings, get_settings
 from app.db.session import create_session_factory
 from app.schemas.common import ErrorEnvelope
@@ -49,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 try:
                     await asyncio.to_thread(recover_reference_jobs, session_factory)
                     await asyncio.to_thread(recover_ai_jobs, session_factory)
+                    await asyncio.to_thread(_purge_expired_context, session_factory)
                 except Exception:
                     pass
                 await asyncio.sleep(15)
@@ -142,7 +146,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
     app.include_router(tools_router, prefix="/api/v1")
+    app.include_router(memory_router, prefix="/api/v1")
     return app
+
+
+def _purge_expired_context(session_factory):
+    with session_factory() as db:
+        purge_expired_memory(db)
+    with session_factory() as db:
+        purge_expired_chat_turns(db)
 
 
 app = create_app()

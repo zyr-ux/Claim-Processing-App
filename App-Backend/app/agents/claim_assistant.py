@@ -24,6 +24,7 @@ def handle_claim_question(
         f"{ASSESSMENT_SUMMARY_PROMPT}\nPrompt version: {PROMPT_VERSION}\n"
         f"Claim-scoped user question: {question}\n"
         f"Verified claim context: {context}\n"
+        f"Recent claim-scoped conversation for continuity only: {context.get('recent_conversation', [])}\n"
         f"Retrieved policy excerpts and exact citation metadata: {citations}\n"
         "Cite only supplied metadata exactly; return no citations if none support the answer."
     )

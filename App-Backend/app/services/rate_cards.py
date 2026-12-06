@@ -125,6 +125,13 @@ def _amount(raw: str | None, field: str, line: int) -> Decimal:
     except InvalidOperation as exc:
         raise HTTPException(status_code=422, detail=f"Invalid {field} on row {line}") from exc
     field_limit = Decimal("1000000") if field == "labour_hours" else Decimal("10000000000")
-    if not amount.is_finite() or amount < 0 or amount >= field_limit or amount.as_tuple().exponent < -2:
+    exponent = amount.as_tuple().exponent
+    if (
+        not amount.is_finite()
+        or amount < 0
+        or amount >= field_limit
+        or not isinstance(exponent, int)
+        or exponent < -2
+    ):
         raise HTTPException(status_code=422, detail=f"Invalid {field} on row {line}")
     return amount
