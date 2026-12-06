@@ -10,7 +10,7 @@ Clearpath is a local motor insurance claim demo. A claimant submits evidence, an
 ## Run the demo
 
 1. Follow the [backend setup](App-Backend/README.md#run-with-docker-compose), including the demo seed command.
-2. Start the separate [frontend Compose stack](App-Frontend-Web/README.md#run-with-docker-compose) and open http://127.0.0.1:8080.
+2. Start the separate [frontend Compose stack](App-Frontend-Web/README.md#run-with-docker-compose) and open http://127.0.0.1:8124.
 3. Sign in below. Use the seeded vehicle **DEMO1234** to start a claim. Sign out before switching roles.
 
 ## Demo sign-ins
@@ -29,20 +29,20 @@ See the [walkthrough](App-Frontend-Web/README.md#walk-through-a-claim), [API exa
 
 ## Serve over HTTPS with Caddy
 
-Run Caddy on the **same host** as the two Compose stacks. Replace `example.com` throughout this section with your own domain, keeping the `claims` and `claims-api` subdomains. Keep the default loopback ports (frontend `8080`, API `8000`) or adjust the upstreams below.
+Run Caddy on the **same host** as the two Compose stacks. Replace `example.com` throughout this section with your own domain, keeping the `claims` and `claims-api` subdomains. Keep the default loopback ports (frontend `8124`, API `8123`) or adjust the upstreams below.
 
 Put these site blocks in your Caddy configuration:
 
 ```caddyfile
 claims.example.com {
-    reverse_proxy 127.0.0.1:8080
+    reverse_proxy 127.0.0.1:8124
 }
 
 claims-api.example.com {
     request_body {
         max_size 13MiB
     }
-    reverse_proxy 127.0.0.1:8000
+    reverse_proxy 127.0.0.1:8123
 }
 ```
 
