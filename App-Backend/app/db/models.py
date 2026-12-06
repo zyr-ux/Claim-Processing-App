@@ -216,11 +216,14 @@ class ReferenceImportJob(Base):
     __table_args__ = (
         CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="ck_reference_job_status"),
         CheckConstraint("attempts >= 0", name="ck_reference_job_attempts"),
+        CheckConstraint("claim_revision IS NULL OR claim_revision >= 1", name="ck_reference_job_revision"),
         UniqueConstraint("actor_id", "kind", "idempotency_key", name="uq_reference_job_idempotency"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    claim_id: Mapped[str | None] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), index=True)
+    claim_revision: Mapped[int | None] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(40))
     idempotency_key: Mapped[str] = mapped_column(String(128))
     input_data: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -231,6 +234,9 @@ class ReferenceImportJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+AIJob = ReferenceImportJob
 
 
 class ReviewDecision(Base):

@@ -3,6 +3,7 @@ from uuid import uuid4
 import asyncio
 from contextlib import suppress
 from app.services.reference_jobs import recover_reference_jobs
+from app.services.ai_jobs import recover_ai_jobs
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             while True:
                 try:
                     await asyncio.to_thread(recover_reference_jobs, session_factory)
+                    await asyncio.to_thread(recover_ai_jobs, session_factory)
                 except Exception:
                     pass
                 await asyncio.sleep(15)

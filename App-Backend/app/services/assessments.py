@@ -38,7 +38,9 @@ def create_assessment(
     claim_id: str,
     payload: AssessmentInput,
     idempotency_key: str,
-) -> ClaimAssessment:
+    *,
+    commit: bool = True,
+) -> ClaimAssessment | dict:
     claim = get_scoped_claim(db, actor, claim_id, for_update=True)
     if actor.role != "adjuster":
         raise HTTPException(status_code=403, detail="Only assigned adjusters can assess claims")
@@ -51,7 +53,7 @@ def create_assessment(
         payload.model_dump(mode="json"),
     )
     if replay.response_body is not None:
-        if replay.response_body.get("pending_information"):
+        if replay.response_body.get("status") == "pending_information":
             return replay.response_body
         existing = db.get(ClaimAssessment, replay.response_body["id"])
         if existing is None:
@@ -155,9 +157,11 @@ def create_assessment(
         record_claim_revision(db, claim, actor)
         db.add(AuditEvent(actor_id=actor.id, claim_id=claim.id,
                           operation="claim.information_requested"))
-        replay.response_body = {"status": "pending_information", "missing": validation.missing}
-        db.commit()
-        return replay.response_body
+        result = {"status": "pending_information", "missing": validation.missing}
+        replay.response_body = result
+        if commit:
+            db.commit()
+        return result
     flags = set(validation.review_flags)
     flags.update(review_flags(facts, policy_facts, rule_results))
     flags.update(f"conflicting_fact:{fact}" for fact in conflicts)
@@ -207,11 +211,11 @@ def create_assessment(
 
     claim.status = "pending_review"
     claim.revision += 1
-    version = db.scalar(
+    version = (db.scalar(
         select(func.coalesce(func.max(ClaimAssessment.version), 0)).where(
             ClaimAssessment.claim_id == claim.id
         )
-    ) + 1
+    ) or 0) + 1
     result = _json_value(
         {
             "verified_facts": facts,
@@ -249,7 +253,8 @@ def create_assessment(
     )
     db.flush()
     replay.response_body = {"id": snapshot.id}
-    db.commit()
+    if commit:
+        db.commit()
     return snapshot
 
 

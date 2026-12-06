@@ -21,6 +21,7 @@ from app.schemas.claim import (
 )
 from app.schemas.policy import PolicySearchInput, PolicySearchResult
 from app.schemas.assessment import AssessmentInput, AssessmentRead
+from app.schemas.ai_jobs import AIJobRead, ChatJobInput, ImageObservationJobInput
 from app.schemas.review import ReviewDecisionInput, ReviewDecisionRead
 from app.repositories.claims import get_scoped_claim, scoped_claims
 from app.services.claim_validation import validate_submission
@@ -29,8 +30,61 @@ from app.services.revisions import record_claim_revision
 from app.retrieval.retriever import retrieve_policy_context
 from app.services.assessments import create_assessment
 from app.services.reviews import decide_review
+from app.db.models import Evidence
+from app.services.ai_jobs import enqueue_ai_job, get_ai_job
 
 router = APIRouter(prefix="/claims", tags=["claims"])
+
+
+@router.post("/{claim_id}/chat", response_model=AIJobRead, status_code=202)
+def enqueue_claim_chat(
+    claim_id: str,
+    payload: ChatJobInput,
+    actor: Actor = Depends(require_csrf),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Header(min_length=8, max_length=128, alias="Idempotency-Key"),
+):
+    job = enqueue_ai_job(db, actor, claim_id, "chat", idempotency_key,
+                         {"question": payload.question})
+    return job
+
+
+@router.post("/{claim_id}/assessment-jobs", response_model=AIJobRead, status_code=202)
+def enqueue_assessment_job(
+    claim_id: str,
+    payload: AssessmentInput,
+    actor: Actor = Depends(require_csrf),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Header(min_length=8, max_length=128, alias="Idempotency-Key"),
+):
+    job = enqueue_ai_job(db, actor, claim_id, "assessment", idempotency_key,
+                         payload.model_dump(mode="json"))
+    return job
+
+
+@router.post("/{claim_id}/evidence/{evidence_id}/observations", response_model=AIJobRead, status_code=202)
+def enqueue_image_observation(
+    claim_id: str,
+    evidence_id: str,
+    payload: ImageObservationJobInput,
+    actor: Actor = Depends(require_csrf),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Header(min_length=8, max_length=128, alias="Idempotency-Key"),
+):
+    if evidence_id != payload.evidence_id:
+        raise HTTPException(status_code=422, detail="Evidence identifier does not match route")
+    claim = get_scoped_claim(db, actor, claim_id)
+    evidence = db.scalar(select(Evidence).where(Evidence.id == evidence_id, Evidence.claim_id == claim.id))
+    if evidence is None or evidence.content_type not in {"image/jpeg", "image/png"}:
+        raise HTTPException(status_code=404, detail="Image evidence not found")
+    job = enqueue_ai_job(db, actor, claim_id, "image_observation", idempotency_key,
+                         {"evidence_id": evidence_id})
+    return job
+
+
+@router.get("/jobs/{job_id}", response_model=AIJobRead)
+def read_ai_job(job_id: str, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
+    return get_ai_job(db, actor, job_id)
 
 
 @router.post("/{claim_id}/policy/search", response_model=list[PolicySearchResult])

@@ -17,6 +17,8 @@ from app.services.ingestion import (
 )
 from app.services.rate_cards import import_rate_card
 
+REFERENCE_JOB_KINDS = {"rate_card", "policy", "activate_policy", "activate_rate_card"}
+
 
 def run_reference_job(session_factory: sessionmaker, job_id: str) -> None:
     lock_id = int.from_bytes(hashlib.sha256(job_id.encode()).digest()[:8], signed=True)
@@ -51,7 +53,7 @@ def _run_reference_job(session_factory: sessionmaker, job_id: str) -> None:
             .where(ReferenceImportJob.id == job_id)
             .with_for_update()
         )
-        if job is None or job.status not in {"queued", "running"}:
+        if job is None or job.kind not in REFERENCE_JOB_KINDS or job.status not in {"queued", "running"}:
             return
         if job.attempts >= 3:
             job.status = "failed"
@@ -107,6 +109,7 @@ def _run_reference_job(session_factory: sessionmaker, job_id: str) -> None:
 def recover_reference_jobs(session_factory: sessionmaker) -> None:
     with session_factory() as db:
         job_ids = list(db.scalars(select(ReferenceImportJob.id).where(
+            ReferenceImportJob.kind.in_(REFERENCE_JOB_KINDS),
             (ReferenceImportJob.status == "queued") |
             ((ReferenceImportJob.status == "running") &
              (ReferenceImportJob.started_at < datetime.now(UTC) - timedelta(minutes=2)))

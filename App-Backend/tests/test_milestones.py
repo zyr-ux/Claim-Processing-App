@@ -26,6 +26,7 @@ from app.db.session import create_session_factory
 from app.repositories.claims import search_policy_chunks
 from app.seed_demo import seed_demo
 from app.services.ingestion import extract_canonical_policy
+from app.services import ai_jobs
 from app.tools.registry import TOOL_REGISTRY, model_tool_manifest
 
 
@@ -93,7 +94,7 @@ def job(client, path, **kwargs):
     pytest.fail(f"Import job timed out: {queued['id']}")
 
 
-def test_claim_reference_and_review_gates(actors):
+def test_claim_reference_and_review_gates(actors, monkeypatch):
     clients, adjuster_id, policy, other_policies = actors
     owner, other, handler = (clients[name] for name in ("owner", "other", "handler"))
     supervisor, admin = clients["supervisor"], clients["admin"]
@@ -185,10 +186,78 @@ def test_claim_reference_and_review_gates(actors):
     verify_import_recovery(admin, rate_file, rate_id)
     job(admin, f"admin/rate-cards/{rate_id}/activate")
 
+    verify_assessment_job_failures(monkeypatch, created["id"], adjuster_id, revision()["expected_revision"])
     review(client=supervisor, handler=handler, owner=owner, claim=claim,
            claim_id=created["id"], revision=revision, photo_id=evidence["damage_closeup"])
     document = Path(os.environ["CLAIMS_TEST_PLAN"])
     verify_retrieval(admin, owner, claim, policy, other_policies, document)
+    claim_status = call(owner, "GET", claim)["status"]
+    queued = call(owner, "POST", f"{claim}/chat", 202,
+                  json={"question": "What does the policy say about late reporting?"})
+    for _ in range(90):
+        completed = call(owner, "GET", f"claims/jobs/{queued['id']}")
+        if completed["status"] not in {"queued", "running"}:
+            break
+        time.sleep(1)
+    assert completed["status"] == "failed"
+    assert completed["error_code"] == "provider_unconfigured"
+    assert completed["result"] is None
+    assert call(owner, "GET", claim)["status"] == claim_status
+    print("M4 unconfigured-provider job failed closed without publishing or moving the claim")
+
+
+def verify_assessment_job_failures(monkeypatch, claim_id, actor_id, revision):
+    from sqlalchemy import func
+
+    from app.db.models import Claim, ClaimAssessment
+
+    engine, sessions = create_session_factory(get_settings().database_url)
+    try:
+        with sessions.begin() as db:
+            job = ReferenceImportJob(
+                actor_id=actor_id, claim_id=claim_id, claim_revision=revision,
+                kind="assessment", idempotency_key=uuid4().hex,
+                status="running", started_at=datetime.now(UTC),
+                input_data={"expected_revision": revision},
+            )
+            db.add(job)
+            db.flush()
+            job_id = job.id
+
+        def timeout(*args):
+            raise TimeoutError()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ai_jobs, "_propose_assessment", timeout)
+            ai_jobs._run_locked(sessions, job_id)
+        with sessions.begin() as db:
+            job = db.get(ReferenceImportJob, job_id)
+            assert (job.status, job.error_code, job.result) == ("queued", "provider_unavailable", None)
+            job.status = "running"
+
+        publish = ai_jobs._publish_assessment
+        assessment_staged = False
+
+        def fail_after_publish(*args):
+            nonlocal assessment_staged
+            assessment_staged = "assessment_id" in publish(*args)
+            raise RuntimeError("Fixture failure before job completion")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ai_jobs, "_propose_assessment", lambda *args: {"proposal": {}})
+            patch.setattr(ai_jobs, "_publish_assessment", fail_after_publish)
+            ai_jobs._run_locked(sessions, job_id)
+        assert assessment_staged
+        with sessions() as db:
+            job = db.get(ReferenceImportJob, job_id)
+            claim = db.get(Claim, claim_id)
+            assert (job.status, job.result) == ("failed", None)
+            assert (claim.status, claim.revision) == ("under_assessment", revision)
+            assert db.scalar(select(func.count()).select_from(ClaimAssessment).where(
+                ClaimAssessment.claim_id == claim_id
+            )) == 0
+    finally:
+        engine.dispose()
 
 
 def verify_import_recovery(admin, rate_file, rate_id):

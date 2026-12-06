@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=12, ge=1, le=12)
     session_ttl_hours: int = Field(default=12, ge=1, le=168)
     cookie_secure: bool = False
+    google_api_key: SecretStr | None = None
+    ai_model: str = "gemini-3.1-flash-lite"
+    ai_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    ai_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
+    ai_max_attempts: int = Field(default=3, ge=1, le=5)
+    ai_daily_budget: int = Field(default=100, ge=0, le=10000)
 
     @field_validator("database_url")
     @classmethod
@@ -55,6 +61,11 @@ class Settings(BaseSettings):
         if len(secret) < 32 or secret.startswith("replace-with-"):
             raise ValueError("SESSION_SECRET must contain at least 32 characters")
         return value
+
+    @field_validator("google_api_key", mode="before")
+    @classmethod
+    def normalize_empty_provider_key(cls, value):
+        return None if value == "" else value
 
     @model_validator(mode="after")
     def require_production_cookie(self) -> "Settings":
