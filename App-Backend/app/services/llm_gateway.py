@@ -21,6 +21,18 @@ def redact_prompt_text(value: str) -> str:
     return _PHONE.sub("[REDACTED_PHONE]", redacted)[:12000]
 
 
+def _provider_schema(value):
+    if isinstance(value, dict):
+        return {
+            key: _provider_schema(item)
+            for key, item in value.items()
+            if key not in {"minLength", "maxLength", "minItems", "maxItems"}
+        }
+    if isinstance(value, list):
+        return [_provider_schema(item) for item in value]
+    return value
+
+
 def generate_structured(
     prompt: str,
     schema: type[T],
@@ -53,7 +65,7 @@ def generate_structured(
             contents=contents,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
-                response_schema=schema,
+                response_schema=_provider_schema(schema.model_json_schema()),
                 automatic_function_calling=types.AutomaticFunctionCallingConfig(
                     disable=True
                 ),

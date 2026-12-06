@@ -12,7 +12,14 @@ class VisualDamageObservation(BaseModel):
     severity: Literal["minor", "moderate", "severe", "unclear"]
     visible_evidence: str = Field(min_length=5, max_length=500)
     uncertainty: str = Field(max_length=500)
-    hidden_damage_assessed: Literal[False] = False
+    hidden_damage_assessed: bool = Field(default=False, strict=True)
+
+    @field_validator("hidden_damage_assessed")
+    @classmethod
+    def reject_hidden_damage_assessment(cls, value: bool) -> bool:
+        if value:
+            raise ValueError("Hidden damage must not be assessed")
+        return value
 
     @field_validator("component", "damage_type")
     @classmethod
@@ -43,9 +50,16 @@ class PolicyCitation(BaseModel):
     excerpt: str
 
 
-class AssessmentNarrative(BaseModel):
+class AssessmentNarrativeFields(BaseModel):
     plain_language_summary: str = Field(max_length=2000)
     facts_used: list[str] = Field(max_length=30)
     unresolved_questions: list[str] = Field(max_length=30)
     next_action: Literal["provide_information", "adjuster_review", "supervisor_review", "no_action"]
+
+
+class AssessmentNarrative(AssessmentNarrativeFields):
     citations: list[PolicyCitation] = Field(max_length=10)
+
+
+class AssessmentNarrativeWithCitationIds(AssessmentNarrativeFields):
+    citation_ids: list[str] = Field(max_length=10)

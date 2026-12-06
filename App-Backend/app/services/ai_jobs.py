@@ -6,16 +6,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.dependencies import Actor
+from app.agents.claim_assessment import analyze_claim_photo, prepare_claim_assessment
 from app.agents.claim_assistant import handle_claim_question
-from app.db.models import AIJob, ChatTurn, Evidence, User
+from app.db.models import AIJob, ChatTurn, User
 from app.repositories.claims import get_scoped_claim
-from app.schemas.ai_outputs import AssessmentNarrative, DamageAnalysis
 from app.services.assessments import create_assessment
-from app.services.llm_gateway import generate_structured
-from app.prompts.claim_prompts import ASSESSMENT_SUMMARY_PROMPT, IMAGE_OBSERVATION_PROMPT, PROMPT_VERSION
 from app.schemas.assessment import AssessmentInput
-from app.retrieval.retriever import retrieve_policy_context
-from app.retrieval.query_rewriter import rewrite_policy_query
 from app.core.config import get_settings
 from app.memory.short_term import build_short_term_context
 
@@ -143,9 +139,9 @@ def _run_locked(session_factory: sessionmaker, job_id: str) -> None:
             db.rollback()
             if kind == "assessment":
                 payload = AssessmentInput.model_validate(data)
-                result = _propose_assessment(db, actor, claim_id, payload)
+                result = prepare_claim_assessment(db, actor, claim_id, payload)
             elif kind == "image_observation":
-                result = _run_image_observation(db, claim_id, data)
+                result = analyze_claim_photo(db, claim_id, data["evidence_id"])
             else:
                 result = handle_claim_question(
                     data["question"], claim_id, actor, data["context"], db
@@ -202,32 +198,6 @@ def _job_actor(db: Session, actor_id: str, claim_id: str, revision: int | None,
     return actor
 
 
-def _propose_assessment(db: Session, actor: Actor, claim_id: str, assessment_input: AssessmentInput) -> dict:
-    query = "assessment support for " + ", ".join(item.item_code for item in assessment_input.repair_items)
-    rewritten = rewrite_policy_query(query, {})
-    citations = [item["citation"] for item in retrieve_policy_context(
-        db, actor, claim_id=claim_id, question=rewritten, top_k=20, top_n=5
-    )]
-    safe_input = {
-        "verified_fact_names": sorted({item.fact for item in assessment_input.verified_facts}),
-        "repair_items": [
-            {"item_code": item.item_code, "quantity": item.quantity}
-            for item in assessment_input.repair_items
-        ],
-        "prior_payment_history_provided": assessment_input.previous_paid_own_damage is not None,
-    }
-    prompt = (
-        f"{ASSESSMENT_SUMMARY_PROMPT}\nPrompt version: {PROMPT_VERSION}\n"
-        f"Assessment input summary: {safe_input}\nApplicable policy excerpts and citation metadata: {citations}\n"
-        "Provide an untrusted narrative proposal only. Do not infer missing facts or make a decision. "
-        "Cite only supplied metadata exactly."
-    )
-    proposal = generate_structured(prompt, AssessmentNarrative)
-    if any(citation.model_dump() not in citations for citation in proposal.citations):
-        raise ValueError("citation_validation_failed")
-    return {"proposal": proposal.model_dump(mode="json"), "citations": citations}
-
-
 def _publish_assessment(db: Session, actor: Actor, claim_id: str, job_id: str,
                         assessment_input: AssessmentInput) -> dict:
     assessment = create_assessment(
@@ -258,28 +228,3 @@ def _publish_assessment(db: Session, actor: Actor, claim_id: str, job_id: str,
     }
 
 
-def _run_image_observation(db: Session, claim_id: str, data: dict) -> dict:
-    evidence = db.scalar(select(Evidence).where(
-        Evidence.id == data["evidence_id"], Evidence.claim_id == claim_id
-    ))
-    if evidence is None or evidence.content_type not in {"image/jpeg", "image/png"}:
-        raise ValueError("image_evidence_unavailable")
-    evidence_id = evidence.id
-    object_key = evidence.object_key
-    content_type = evidence.content_type
-    db.rollback()
-    path = (get_settings().upload_dir.resolve() / object_key).resolve()
-    root = get_settings().upload_dir.resolve()
-    if path.parent != root or not path.is_file():
-        raise ValueError("image_evidence_unavailable")
-    image_bytes = path.read_bytes()
-    if len(image_bytes) > 12 * 1024 * 1024:
-        raise ValueError("image_evidence_unavailable")
-    analysis = generate_structured(
-        f"{IMAGE_OBSERVATION_PROMPT}\nPrompt version: {PROMPT_VERSION}\nUse image_id: {evidence_id}",
-        DamageAnalysis,
-        image=(image_bytes, content_type),
-    )
-    if any(item.image_id != evidence_id or item.hidden_damage_assessed for item in analysis.observations):
-        raise ValueError("provider_output_invalid")
-    return {"prompt_version": PROMPT_VERSION, "observations": analysis.model_dump(mode="json")}
