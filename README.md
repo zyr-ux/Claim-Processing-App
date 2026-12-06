@@ -26,3 +26,38 @@ Clearpath is a local motor insurance claim demo. A claimant submits evidence, an
 These are public credentials for local development only. Use synthetic claims and evidence. There is no public signup.
 
 See the [walkthrough](App-Frontend-Web/README.md#walk-through-a-claim), [API examples](App-Backend/docs/api-examples.md), and [project plan](PLAN.md).
+
+## Serve over HTTPS with Caddy
+
+Run Caddy on the **same host** as the two Compose stacks. Replace `example.com` throughout this section with your own domain, keeping the `claims` and `claims-api` subdomains. Keep the default loopback ports (frontend `8080`, API `8000`) or adjust the upstreams below.
+
+Put these site blocks in your Caddy configuration:
+
+```caddyfile
+claims.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+
+claims-api.example.com {
+    request_body {
+        max_size 13MiB
+    }
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+1. Point DNS for `claims.example.com` and `claims-api.example.com` at the Caddy host and make ports 80 and 443 reachable.
+2. Set these values in the backend environment alongside a unique session secret and your provider configuration:
+
+   ```dotenv
+   APP_ENV=production
+   COOKIE_SECURE=true
+   ALLOWED_HOSTS=["claims.example.com","claims-api.example.com","localhost","127.0.0.1"]
+   ALLOWED_ORIGINS=["https://claims.example.com"]
+   ```
+
+   Use a separate production database and privately provisioned accounts, not the publicly documented local demo logins or a database already seeded with them.
+3. In the frontend directory, set `VITE_API_BASE_URL=https://claims-api.example.com/api/v1/` in a local `.env` file and run `docker compose up -d --build --wait` after starting the backend stack. Vite embeds the URL at build time, so rebuild the frontend if it changes.
+4. Load the Caddyfile (validate first with `caddy validate --config Caddyfile --adapter caddyfile`). Caddy will manage HTTPS when public DNS and certificate validation are available.
+
+The production frontend calls `https://claims-api.example.com/api/v1/` directly, including evidence downloads. The API allows credentialed CORS from `https://claims.example.com` via `ALLOWED_ORIGINS`. Cookies remain scoped to the API host; they do not need a shared cookie domain. Check `https://claims-api.example.com/api/v1/ready` after deployment.
