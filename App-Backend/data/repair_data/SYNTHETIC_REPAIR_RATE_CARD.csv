@@ -1,0 +1,9 @@
+item_code,component,repair_action,parts_inr,labour_hours,labour_rate_inr_per_hour
+BUMP-F,Front bumper,repair,6500,3.0,900
+BUMP-R,Rear bumper,repair,6200,3.0,900
+LAMP-F,Front headlamp,replace,12500,1.2,900
+LAMP-R,Rear lamp,replace,6800,0.8,900
+FENDER,Front fender,repair,4800,2.5,900
+DOOR,Door panel,repair,7200,4.0,900
+WINDSCREEN,Windscreen,replace,9500,1.5,900
+MIRROR,Side mirror,replace,4200,0.7,900

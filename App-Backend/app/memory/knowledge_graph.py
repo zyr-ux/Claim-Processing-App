@@ -1,0 +1,1 @@
+# Optional typed DB edges: Claim-HAS_POLICY->Policy; Claim-HAS_EVIDENCE->Evidence; Claim-HAS_ASSESSMENT->Assessment; Claim-REVIEWED_BY->User. Edges are navigation context, never policy truth or access grants.

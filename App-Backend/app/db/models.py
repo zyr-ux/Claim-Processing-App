@@ -1,0 +1,1 @@
+# TODO SQLAlchemy 2 models: User, Policy, Claim, Evidence, Assessment, EvidenceRequest, ReviewDecision, Conversation, MemoryRecord, ToolExecution, AuditEvent. Include ownership, timestamps, versioning and retention fields.

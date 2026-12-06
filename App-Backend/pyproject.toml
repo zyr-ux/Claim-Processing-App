@@ -1,0 +1,18 @@
+[project]
+name = "claim-processing-app"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.13",
+    "chromadb>=0.5",
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "pgvector>=0.3",
+    "pytest>=8.0",
+    "python-multipart>=0.0.9",
+    "ruff>=0.17.6",
+    "sentence-transformers>=3.0",
+    "sqlalchemy>=2.0",
+    "ty>=1.2.0",
+    "uvicorn[standard]>=0.30",
+]
