@@ -12,7 +12,7 @@ Compose overrides the database URL and evidence directory for the container.
 ```sh
 docker compose up -d --build --wait
 docker compose exec -T api python -m app.scripts.seed_demo --local-demo
-curl --fail http://127.0.0.1:8000/api/v1/ready
+curl --fail http://127.0.0.1:8123/api/v1/ready
 ```
 
 The demo seed creates the [three demo sign-ins](../README.md#demo-sign-ins),
@@ -84,7 +84,7 @@ provider-fixture checks.
 3. Install the locked dependencies with `uv sync --frozen`.
 4. Apply schema migrations with `uv run python -m alembic upgrade head`.
 5. Set fictional accounts and schedules in `SEED_USERS_JSON` and `SEED_POLICIES_JSON`, then run `uv run --env-file .env python -m app.scripts.seed_demo`. Use addresses under a `.test` domain.
-6. Start the API with `uv run uvicorn app.main:app --reload`.
+6. Start the API with `uv run uvicorn app.main:app --reload --port 8123`.
 
 The custom seed path requires synthetic `.test` accounts and passwords of at least 12 characters. The sign-in endpoint does not provide public registration.
 

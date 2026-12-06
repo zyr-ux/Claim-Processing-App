@@ -16,7 +16,7 @@ services:
         aliases:
           - clearpath-api
     ports:
-      - "127.0.0.1:${CLAIMS_API_PORT:-8000}:8000"
+      - "127.0.0.1:${CLAIMS_API_PORT:-8123}:8000"
     volumes:
       - evidence:/var/lib/claims/uploads
       - model_cache:/var/lib/claims/models
