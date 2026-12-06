@@ -15,6 +15,11 @@ Clearpath is a local motor insurance claim demo. A claimant submits evidence, an
 
 ## Demo sign-ins
 
+Compose creates the database and applies migrations, but does not create demo
+accounts. The demo seeder requires `APP_ENV=development`. See the
+[backend seeding walkthrough](App-Backend/README.md#seed-the-demo-accounts)
+for how to switch modes, rebuild the API, and run the seed command.
+
 **Password for all three accounts: `password`.**
 
 | Role | Email |
@@ -23,7 +28,9 @@ Clearpath is a local motor insurance claim demo. A claimant submits evidence, an
 | Handler (adjuster) | `handler@example.com` |
 | Supervisor | `supervisor@example.com` |
 
-These are public credentials for local development only. Use synthetic claims and evidence. There is no public signup.
+These credentials are public. Seed them only in a private demo environment with
+synthetic claims and evidence. Returning the API to production mode does not
+disable accounts already seeded. There is no public signup.
 
 See the [walkthrough](App-Frontend-Web/README.md#walk-through-a-claim), [API examples](App-Backend/docs/api-examples.md), and [project plan](PLAN.md).
 
