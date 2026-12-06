@@ -1,22 +1,34 @@
-# Claim Processing API
+# Clearpath Claims API
 
-The backend is a FastAPI service backed by PostgreSQL 16 and pgvector. Python dependencies are defined in `pyproject.toml` and locked in `uv.lock`.
+The backend uses Python 3.12, FastAPI, SQLAlchemy, Alembic and PostgreSQL 16 with pgvector. It owns session authentication, role-scoped claims, private uploads, background assessment jobs and audit history. Dependencies are locked with uv.
 
 ## Run with Docker Compose
 
-From this directory in WSL, copy `.env.example` to `.env` if it does not
-already exist and set a random `SESSION_SECRET` of at least 32 characters.
+From this directory in WSL or another Docker-capable shell, copy [`.env.example`](.env.example) to `.env` if it does not
+already exist. Set a random `SESSION_SECRET` of at least 32 characters, keep
+`APP_ENV=development`, and configure `GOOGLE_API_KEY` for live photo analysis and cited assessments.
 Compose overrides the database URL and evidence directory for the container.
 
 ```sh
-docker compose up -d --wait db
-docker compose run --rm api alembic upgrade head
-docker compose up -d --wait api
-curl --fail http://localhost:8000/api/v1/ready
+docker compose up -d --build --wait
+docker compose exec -T api python -m app.scripts.seed_demo --local-demo
+curl --fail http://127.0.0.1:8000/api/v1/ready
 ```
 
-To create fictional demo accounts and policies, populate the two `SEED_*`
-variables in `.env` and run `docker compose run --rm api python -m app.seed_demo`.
+The demo seed creates the [three demo sign-ins](../README.md#demo-sign-ins),
+the `DEMO1234` policy schedule and its searchable policy text. It imports the bundled
+synthetic repair rate card if none is active. The first ingestion may download
+the embedding model. The command is development-only and can be rerun without
+duplicating demo records. It does not replace another active rate card.
+
+Compose runs migrations after PostgreSQL is healthy and starts the API only
+after migrations complete. The backend owns the shared `clearpath-web` network;
+only the API joins it, not PostgreSQL. Start the backend before the separate
+frontend stack, and stop the frontend first. If setting `CLAIMS_WEB_NETWORK`,
+use the same value in both stacks.
+
+For custom fictional users and policies, populate the two `SEED_*` variables
+in `.env` and run `docker compose exec -T api python -m app.scripts.seed_demo` without the flag.
 PostgreSQL, private uploads and model downloads persist in separate named volumes.
 Use `docker compose down` to stop the stack without removing those volumes.
 
@@ -71,10 +83,10 @@ provider-fixture checks.
 2. Start PostgreSQL and pgvector with `docker compose up -d db`.
 3. Install the locked dependencies with `uv sync --frozen`.
 4. Apply schema migrations with `uv run python -m alembic upgrade head`.
-5. Set fictional accounts and schedules in `SEED_USERS_JSON` and `SEED_POLICIES_JSON`, then run `uv run --env-file .env python -m app.seed_demo`. Use addresses under a `.test` domain.
+5. Set fictional accounts and schedules in `SEED_USERS_JSON` and `SEED_POLICIES_JSON`, then run `uv run --env-file .env python -m app.scripts.seed_demo`. Use addresses under a `.test` domain.
 6. Start the API with `uv run uvicorn app.main:app --reload`.
 
-The database seed command has no built-in credentials. User and policy records must be synthetic. The sign-in endpoint does not provide public registration.
+The custom seed path requires synthetic `.test` accounts and passwords of at least 12 characters. The sign-in endpoint does not provide public registration.
 
 The API contract is available at `/api/v1/openapi.json` and interactive docs at `/api/v1/docs`. Liveness is `/api/v1/health`; readiness is `/api/v1/ready` and requires the migration head and pgvector 0.8.x extension.
 
@@ -83,3 +95,12 @@ Authenticated writes require the `X-CSRF-Token` returned by sign-in or session i
 Claims default to `incident_type: collision`; use `theft` for theft claims. On collision claims, set `police_report_required` when legally required or when third-party injury or property damage is reported. In the evidence upload form, set `category` to the document or photo view described in OpenAPI. An unclassified upload is stored as `other` and does not satisfy the submission checklist. Evidence categories identify what the claimant supplied, not what an adjuster has verified.
 
 When a claim is awaiting information, claimants can correct fields, upload evidence, and respond to open requests before submitting again.
+
+## How assessment works
+
+1. The claimant submits a claim and the backend checks the evidence checklist. A supervisor assigns it to an in-scope handler.
+2. Photo analysis describes visible damage. The handler confirms repair items and links each to evidence.
+3. The assessment retrieves policy excerpts scoped to the claim's schedule and incident date. Gemini writes a cited summary; deterministic rules and the active rate card calculate any available amounts.
+4. The worker stores the assessment as an append-only snapshot. A supervisor records the human progression decision separately. Neither model output nor a progression decision authorizes payment.
+
+See [API examples](docs/api-examples.md), [frontend setup](../App-Frontend-Web/README.md), and [project overview](../README.md).

@@ -1,16 +1,18 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import Actor, get_actor, require_csrf, require_roles
-from app.db.models import AuditEvent, Claim, ClaimAssessment, EvidenceRequest, ReviewDecision, User
+from app.db.models import AuditEvent, Claim, ClaimAssessment, EvidenceRequest, Policy, ReviewDecision, User
 from app.db.session import get_db
 from app.schemas.claim import (
     AssignmentInput,
+    ClaimDeleteInput,
     ClaimCreate,
     ClaimPage,
+    ClaimPolicyOption,
     ClaimRead,
     ClaimResponseInput,
     ClaimUpdate,
@@ -32,8 +34,50 @@ from app.services.assessments import create_assessment
 from app.services.reviews import decide_review
 from app.db.models import Evidence
 from app.services.ai_jobs import enqueue_ai_job, get_ai_job
+from app.services.file_storage import delete_upload
 
 router = APIRouter(prefix="/claims", tags=["claims"])
+
+
+@router.get("/policies/mine", response_model=list[ClaimPolicyOption])
+def list_claimant_policies(
+    actor: Actor = Depends(require_roles("claimant")),
+    db: Session = Depends(get_db),
+):
+    claimant = db.get(User, actor.id)
+    if claimant is None or claimant.insurer_id is None:
+        return []
+    return list(
+        db.scalars(
+            select(Policy)
+            .where(
+                Policy.insurer_id == claimant.insurer_id,
+                Policy.active.is_(True),
+                func.lower(func.trim(Policy.named_insured))
+                == claimant.full_name.strip().lower(),
+            )
+            .order_by(Policy.vehicle_registration, Policy.effective_from.desc())
+        )
+    )
+
+
+@router.get("/adjusters")
+def list_adjusters(
+    actor: Actor = Depends(require_roles("supervisor")),
+    db: Session = Depends(get_db),
+):
+    if actor.insurer_id is None:
+        raise HTTPException(status_code=403, detail="Insurer scope is required")
+    rows = db.execute(
+        select(User.id, User.full_name, User.email)
+        .where(
+            User.role == "adjuster",
+            User.insurer_id == actor.insurer_id,
+            User.active.is_(True),
+        )
+        .order_by(User.full_name, User.id)
+    ).all()
+    return [dict(row._mapping) for row in rows]
 
 
 @router.post("/{claim_id}/chat", response_model=AIJobRead, status_code=202)
@@ -226,6 +270,62 @@ def list_claims(
     has_more = len(rows) > limit
     rows = rows[:limit]
     return ClaimPage(items=rows, next_cursor=rows[-1].id if has_more and rows else None)
+
+
+@router.delete("/{claim_id}", status_code=204)
+def delete_draft_claim(
+    claim_id: str,
+    payload: ClaimDeleteInput,
+    actor: Actor = Depends(require_csrf),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Header(
+        min_length=8, max_length=128, alias="Idempotency-Key"
+    ),
+):
+    if actor.role != "claimant":
+        raise HTTPException(status_code=403, detail="Only claimants can delete their drafts")
+    replay = reserve_idempotency(
+        db,
+        actor,
+        "claim.delete_draft",
+        claim_id,
+        idempotency_key,
+        payload.model_dump(),
+    )
+    if replay.response_body is not None:
+        return Response(status_code=204)
+    claim = get_scoped_claim(db, actor, claim_id, for_update=True)
+    if claim.revision != payload.expected_revision:
+        raise HTTPException(status_code=409, detail="Claim revision is stale")
+    if claim.status != "draft":
+        raise HTTPException(
+            status_code=409,
+            detail="Only unsubmitted draft claims can be permanently deleted",
+        )
+    if db.scalar(select(ClaimAssessment.id).where(ClaimAssessment.claim_id == claim.id)):
+        raise HTTPException(status_code=409, detail="Claims with an assessment cannot be deleted")
+    if db.scalar(select(ReviewDecision.id).where(ReviewDecision.claim_id == claim.id)):
+        raise HTTPException(status_code=409, detail="Claims with a review decision cannot be deleted")
+
+    object_keys = list(
+        db.scalars(select(Evidence.object_key).where(Evidence.claim_id == claim.id))
+    )
+    db.add(
+        AuditEvent(
+            actor_id=actor.id,
+            claim_id=claim.id,
+            operation="claim.draft_deleted",
+        )
+    )
+    replay.response_body = {}
+    db.delete(claim)
+    db.commit()
+    for object_key in object_keys:
+        try:
+            delete_upload(object_key)
+        except OSError:
+            pass
+    return Response(status_code=204)
 
 
 @router.get("/{claim_id}", response_model=ClaimRead)
@@ -523,6 +623,7 @@ def claim_timeline(
         "claim.information_requested",
         "claim.information_responded",
         "evidence.uploaded",
+        "evidence.deleted",
     }
     return [
         TimelineEvent(

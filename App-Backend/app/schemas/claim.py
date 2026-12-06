@@ -137,7 +137,22 @@ class ClaimPage(BaseModel):
     next_cursor: str | None
 
 
+class ClaimPolicyOption(BaseModel):
+    id: str
+    policy_number: str
+    vehicle_registration: str
+    effective_from: date
+    effective_to: date
+    version: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class SubmitClaim(BaseModel):
+    expected_revision: int = Field(ge=1)
+
+
+class ClaimDeleteInput(BaseModel):
     expected_revision: int = Field(ge=1)
 
 
@@ -183,6 +198,10 @@ class EvidenceRead(BaseModel):
     size_bytes: int
     sha256: str
     created_at: datetime
+
+
+class EvidenceDeleteInput(BaseModel):
+    expected_revision: int = Field(ge=1)
 
 
 class TimelineEvent(BaseModel):

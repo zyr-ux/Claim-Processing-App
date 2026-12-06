@@ -40,6 +40,7 @@ def create_assessment(
     idempotency_key: str,
     *,
     commit: bool = True,
+    assessment_support: dict[str, Any] | None = None,
 ) -> ClaimAssessment | dict:
     claim = get_scoped_claim(db, actor, claim_id, for_update=True)
     if actor.role != "adjuster":
@@ -229,6 +230,10 @@ def create_assessment(
             "policy_version": policy.version,
             "rate_card_version_id": rate_card_id,
             "conflicting_facts": sorted(conflicts),
+            **({"narrative": assessment_support["narrative"],
+                "citations": assessment_support["citations"],
+                "visual_observations": assessment_support["visual_observations"]}
+               if assessment_support is not None else {}),
         }
     )
     snapshot = ClaimAssessment(

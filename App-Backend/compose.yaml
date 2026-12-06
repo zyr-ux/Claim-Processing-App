@@ -8,6 +8,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      default:
+      web:
+        aliases:
+          - clearpath-api
     ports:
       - "127.0.0.1:${CLAIMS_API_PORT:-8000}:8000"
     volumes:
@@ -18,6 +25,16 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+
+  migrate:
+    build: .
+    env_file: ${CLAIMS_ENV_FILE:-.env}
+    environment:
+      DATABASE_URL: postgresql+pg8000://app:app@db:5432/claims
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
 
   db:
     image: pgvector/pgvector:0.8.1-pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
@@ -39,3 +56,7 @@ volumes:
   postgres_data:
   evidence:
   model_cache:
+
+networks:
+  web:
+    name: ${CLAIMS_WEB_NETWORK:-clearpath-web}

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.models import User
 from app.db.session import create_session_factory
-from app.seed_demo import seed_demo
+from app.scripts.seed_demo import seed_demo
 from .support import API, PASSWORD, call, job
 
 

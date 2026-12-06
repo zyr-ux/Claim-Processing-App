@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 import hashlib
+import logging
 
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
@@ -16,6 +17,7 @@ from app.core.config import get_settings
 from app.memory.short_term import build_short_term_context
 
 AI_JOB_KINDS = {"chat", "assessment", "image_observation"}
+logger = logging.getLogger(__name__)
 SAFE_JOB_ERRORS = {
     "provider_unconfigured",
     "provider_request_failed",
@@ -131,6 +133,7 @@ def _run_locked(session_factory: sessionmaker, job_id: str) -> None:
         job.status, job.started_at = "running", datetime.now(UTC)
         kind, data, claim_id, revision, actor_id = job.kind, dict(job.input_data), job.claim_id, job.claim_revision, job.actor_id
 
+    stage = "prepare"
     try:
         with session_factory() as db:
             if claim_id is None:
@@ -146,13 +149,16 @@ def _run_locked(session_factory: sessionmaker, job_id: str) -> None:
                 result = handle_claim_question(
                     data["question"], claim_id, actor, data["context"], db
                 )
+        stage = "publish"
         with session_factory.begin() as db:
             actor = _job_actor(db, actor_id, claim_id, revision, kind, for_update=True)
             job = db.scalar(select(AIJob).where(AIJob.id == job_id).with_for_update())
             if job is None or job.status != "running":
                 return
             if kind == "assessment":
-                result.update(_publish_assessment(db, actor, claim_id, job_id, payload))
+                result.update(
+                    _publish_assessment(db, actor, claim_id, job_id, payload, result)
+                )
             elif kind == "chat":
                 db.add(ChatTurn(
                     claim_id=claim_id, actor_id=actor_id, job_id=job_id,
@@ -166,6 +172,10 @@ def _run_locked(session_factory: sessionmaker, job_id: str) -> None:
             job.completed_at = datetime.now(UTC)
     except Exception as exc:
         transient = isinstance(exc, (TimeoutError, ConnectionError))
+        logger.warning(
+            "AI job %s (%s) failed during %s: %s [%s]",
+            job_id, kind, stage, type(exc).__name__, _safe_job_error(exc),
+        )
         with session_factory.begin() as db:
             job = db.scalar(select(AIJob).where(AIJob.id == job_id).with_for_update())
             if job is None or job.status != "running":
@@ -199,12 +209,8 @@ def _job_actor(db: Session, actor_id: str, claim_id: str, revision: int | None,
 
 
 def _publish_assessment(db: Session, actor: Actor, claim_id: str, job_id: str,
-                        assessment_input: AssessmentInput) -> dict:
-    assessment = create_assessment(
-        db, actor, claim_id, assessment_input, f"ai-job-{job_id}", commit=False
-    )
-    if isinstance(assessment, dict):
-        return {"assessment": assessment}
+                        assessment_input: AssessmentInput,
+                        assessment_result: dict) -> dict:
     image_evidence_ids = {
         evidence_id
         for item in assessment_input.repair_items
@@ -221,6 +227,16 @@ def _publish_assessment(db: Session, actor: Actor, claim_id: str, job_id: str,
         for job in image_jobs
         if job.input_data.get("evidence_id") in image_evidence_ids and job.result
     ]
+    assessment = create_assessment(
+        db, actor, claim_id, assessment_input, f"ai-job-{job_id}", commit=False,
+        assessment_support={
+            "narrative": assessment_result["proposal"],
+            "citations": assessment_result["citations"],
+            "visual_observations": observations,
+        },
+    )
+    if isinstance(assessment, dict):
+        return {"assessment": assessment}
     return {
         "assessment_id": assessment.id,
         "deterministic_assessment": assessment.result,
