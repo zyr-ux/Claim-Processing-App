@@ -9,6 +9,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.execute("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE varchar(128)")
     op.execute(
         """
         CREATE FUNCTION reject_immutable_row_mutation() RETURNS trigger

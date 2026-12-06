@@ -90,7 +90,7 @@ def validate_submission(
     missing.extend(
         label for category, label in mandatory.items() if category not in documents
     )
-    policy_id = matching[0].id if len(applicable) == 1 and len(matching) == 1 else None
+    policy_id = matching[0].id if len(applicable) <= 1 and len(matching) == 1 else None
     return SubmissionValidation(policy_id, missing, review_flags)
 
 

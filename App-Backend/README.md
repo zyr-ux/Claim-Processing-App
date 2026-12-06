@@ -2,6 +2,52 @@
 
 The backend is a FastAPI service backed by PostgreSQL 16 and pgvector. Python dependencies are defined in `pyproject.toml` and locked in `uv.lock`.
 
+## Run with Docker Compose
+
+From this directory in WSL, copy `.env.example` to `.env` if it does not
+already exist and set a random `SESSION_SECRET` of at least 32 characters.
+Compose overrides the database URL and evidence directory for the container.
+
+```sh
+docker compose up -d --wait db
+docker compose run --rm api alembic upgrade head
+docker compose up -d --wait api
+curl --fail http://localhost:8000/api/v1/ready
+```
+
+To create fictional demo accounts and policies, populate the two `SEED_*`
+variables in `.env` and run `docker compose run --rm api python -m app.seed_demo`.
+PostgreSQL, private uploads and model downloads persist in separate named volumes.
+Use `docker compose down` to stop the stack without removing those volumes.
+
+### Run the M0–M3 acceptance checks
+
+Use a separate Compose project and unused host ports for this synthetic suite:
+set `COMPOSE_PROJECT_NAME=claims-acceptance`, `CLAIMS_API_PORT=18000` and
+`CLAIMS_DB_PORT=15432`, then start and migrate it as above. The suite seeds its
+own accounts and needs the policy archive in the workspace plan. The first
+retrieval run downloads the pinned CPU models.
+
+```sh
+docker compose cp ../PLAN.md api:/tmp/PLAN.md
+docker compose cp tests/test_milestones.py api:/tmp/test_milestones.py
+docker compose cp tests/test_deterministic_rules.py api:/tmp/test_deterministic_rules.py
+docker compose exec -T db createdb -U app claims_readiness_check
+docker compose exec -T \
+  -e CLAIMS_TEST_API=http://127.0.0.1:8000/api/v1/ \
+  -e CLAIMS_TEST_PLAN=/tmp/PLAN.md -e CLAIMS_RESTART_RECORD=/tmp/claim.json \
+  -e CLAIMS_TEST_EMPTY_DB=claims_readiness_check \
+  api python -m pytest -p no:cacheprovider -qs /tmp/test_milestones.py /tmp/test_deterministic_rules.py
+docker compose restart db api
+docker compose up -d --wait api
+docker compose exec -T -e CLAIMS_TEST_API=http://127.0.0.1:8000/api/v1/ \
+  -e CLAIMS_VERIFY_RESTART=/tmp/claim.json \
+  api python -m pytest -p no:cacheprovider -q /tmp/test_milestones.py -k restart
+```
+
+Use a fresh name for the readiness database on subsequent runs; it must start
+without a schema.
+
 ## Local setup
 
 1. Copy `.env.example` to `.env` and set `SESSION_SECRET` to a unique random secret of at least 32 characters.

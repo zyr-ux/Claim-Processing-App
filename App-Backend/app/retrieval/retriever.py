@@ -30,17 +30,19 @@ def retrieve_policy_context(
         raise ValueError("Retrieval limits are outside the supported range")
     if not question.strip() or len(question) > 2000:
         raise ValueError("Question must contain 1 to 2000 characters")
-    query_embedding = embed_texts([question])[0]
     claim = get_scoped_claim(db, actor, claim_id)
     if claim.policy_id is None:
         raise HTTPException(status_code=409, detail="Claim has no verified policy schedule")
     policy = get_scoped_policy(db, actor, claim.policy_id)
+    policy_id, version = policy.id, policy.version
+    db.rollback()
+    query_embedding = embed_texts([question])[0]
     chunks = search_policy_chunks(
         db,
         actor,
-        claim_id=claim.id,
-        policy_id=policy.id,
-        version=policy.version,
+        claim_id=claim_id,
+        policy_id=policy_id,
+        version=version,
         embedding=query_embedding,
         limit=top_k,
     )
@@ -73,7 +75,7 @@ def retrieve_policy_context(
                 "chunk_id": chunk.chunk_id,
                 "content": chunk.content,
                 "citation": {
-                    "policy_id": policy.id,
+                    "policy_id": policy_id,
                     "version": chunk.version,
                     "source_sha256": source.sha256,
                     "section": chunk.section,

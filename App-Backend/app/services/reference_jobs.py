@@ -4,7 +4,7 @@ from threading import Event, Thread
 import hashlib
 
 from sqlalchemy import select, update, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import OperationalError
 
 from app.db.models import AuditEvent, Policy, PolicyChunk, PolicySource, RateCardVersion, ReferenceImportJob
@@ -71,7 +71,7 @@ def _run_reference_job(session_factory: sessionmaker, job_id: str) -> None:
         if kind == "rate_card":
             result = _run_rate_card(session_factory, data, job_id)
         elif kind == "policy":
-            result = _run_policy(session_factory, data, job_id)
+            result = _run_policy(session_factory, data)
         elif kind == "activate_policy":
             result = _activate_policy(session_factory, data, job_id)
         elif kind == "activate_rate_card":
@@ -131,7 +131,7 @@ def _run_rate_card(session_factory: sessionmaker, data: dict, job_id: str) -> di
     return {"rate_card_version_id": version_id}
 
 
-def _run_policy(session_factory: sessionmaker, data: dict, job_id: str) -> dict:
+def _run_policy(session_factory: sessionmaker, data: dict) -> dict:
     source_text, _ = extract_canonical_policy_text(data["contents"])
     rendered = render_policy_pdf(source_text)
     chunks = chunks_from_rendered_policy(rendered)
@@ -140,7 +140,6 @@ def _run_policy(session_factory: sessionmaker, data: dict, job_id: str) -> dict:
         policy = db.get(Policy, data["policy_id"])
         if policy is None:
             raise ValueError("Policy schedule no longer exists")
-        job = db.get(ReferenceImportJob, job_id)
         source = persist_policy_ingestion(
             db,
             policy,

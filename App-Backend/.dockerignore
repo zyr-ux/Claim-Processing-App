@@ -1,0 +1,14 @@
+**
+!.python-version
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!app/
+!app/**
+!migrations/
+!migrations/**
+!data/
+!data/repair_data/
+!data/repair_data/SYNTHETIC_REPAIR_RATE_CARD.csv
+**/__pycache__
+**/*.pyc

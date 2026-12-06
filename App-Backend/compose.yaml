@@ -1,12 +1,32 @@
 services:
+  api:
+    build: .
+    env_file: ${CLAIMS_ENV_FILE:-.env}
+    environment:
+      DATABASE_URL: postgresql+pg8000://app:app@db:5432/claims
+      UPLOAD_DIR: /var/lib/claims/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CLAIMS_API_PORT:-8000}:8000"
+    volumes:
+      - evidence:/var/lib/claims/uploads
+      - model_cache:/var/lib/claims/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   db:
-    image: pgvector/pgvector:0.8.1-pg16
+    image: pgvector/pgvector:0.8.1-pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
     environment:
       POSTGRES_DB: claims
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${CLAIMS_DB_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,3 +37,5 @@ services:
 
 volumes:
   postgres_data:
+  evidence:
+  model_cache:

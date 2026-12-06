@@ -50,7 +50,7 @@ def split_for_embedding(text: str, max_tokens: int = 240) -> list[str]:
         for start, end in encoded["offset_mapping"]
         if end > start
     ]
-    if len(offsets) <= token_limit:
+    if len(encoded["input_ids"]) <= token_limit:
         return [text]
     special_tokens = model.tokenizer.num_special_tokens_to_add(pair=False)
     content_limit = token_limit - special_tokens
