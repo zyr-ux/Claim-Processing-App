@@ -18,6 +18,8 @@ The image builds from the pnpm lockfile and serves the static app with Nginx.
 Nginx forwards `/api/v1` to the backend over the shared Docker network, so no
 local Node installation, Vite server, or browser CORS setup is needed.
 Set `CLAIMS_WEB_PORT` to use a different host port.
+For overrides, copy [`.env.example`](.env.example) to `.env`. The public API URL
+is a build-time setting; rebuild after changing it.
 
 Stop the frontend with `docker compose down` before taking down the backend.
 Each stack has its own Compose project and can be rebuilt independently.
@@ -47,5 +49,5 @@ Vehicle photo categories accept JPEG or PNG; documents may also be readable PDFs
 
 - `pnpm build` type-checks and creates the production bundle in `dist/`.
 - `pnpm lint` runs Oxlint.
-- If deploying the static bundle outside Compose, configure a same-origin reverse proxy for `/api/v1`.
+- To deploy the frontend against a separate API origin, set `VITE_API_BASE_URL` before building and configure credentialed CORS on the API. See the [Caddy deployment instructions](../README.md#serve-over-https-with-caddy). When unset, the app defaults to same-origin `/api/v1`.
 - If Vite reports `ECONNREFUSED`, check http://127.0.0.1:8000/api/v1/ready before retrying.

@@ -12,6 +12,11 @@ export type EvidenceRequest = { id: string; claim_id: string; checklist: string;
 export type Assessment = { id: string; claim_id: string; version: number; claim_revision: number; result: Record<string, any> }
 
 let csrfToken = ''
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL?.trim() || '/api/v1').replace(/\/+$/, '')
+
+export function apiFetch(path: string, options: RequestInit = {}) {
+  return fetch(`${apiBaseUrl}${path}`, { ...options, credentials: 'include' })
+}
 
 export function setCsrf(token: string) { csrfToken = token }
 
@@ -19,7 +24,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const headers = new Headers(options.headers)
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (csrfToken && options.method && options.method !== 'GET') headers.set('X-CSRF-Token', csrfToken)
-  const response = await fetch(`/api/v1${path}`, { ...options, headers, credentials: 'include' })
+  const response = await apiFetch(path, { ...options, headers })
   if (response.status === 204) return undefined as T
   const body = await response.json().catch(() => null)
   if (!response.ok) {

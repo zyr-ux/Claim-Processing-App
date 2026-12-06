@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { api, idempotencyKey, setCsrf } from './api'
+import { api, apiFetch, idempotencyKey, setCsrf } from './api'
 import type { Assessment, Claim, ClaimPolicyOption, Evidence, EvidenceRequest, Session } from './api'
 import './App.css'
 
@@ -233,7 +233,7 @@ function ClaimDetail({ claim: initialClaim, session, onBack, onDeleted, onChange
     setClaim(fresh); setEvidence(files); setAssessments(history); setEvidenceRequests(requests)
     const images = files.filter(file => file.content_type.startsWith('image/'))
     const blobEntries = await Promise.all(images.map(async file => {
-      const response = await fetch(`/api/v1/claims/${fresh.id}/evidence/${file.id}/download`, { credentials: 'include' })
+      const response = await apiFetch(`/claims/${fresh.id}/evidence/${file.id}/download`)
       if (!response.ok) return [file.id, ''] as const
       return [file.id, URL.createObjectURL(await response.blob())] as const
     }))
@@ -271,7 +271,7 @@ function ClaimDetail({ claim: initialClaim, session, onBack, onDeleted, onChange
         const item = await api<Evidence>(`/claims/${claim.id}/evidence`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body })
         setEvidence(current => [...current, item])
         if (item.content_type.startsWith('image/')) {
-          const response = await fetch(`/api/v1/claims/${claim.id}/evidence/${item.id}/download`, { credentials: 'include' })
+          const response = await apiFetch(`/claims/${claim.id}/evidence/${item.id}/download`)
           if (response.ok) {
             const previewUrl = URL.createObjectURL(await response.blob())
             setPreviews(current => ({ ...current, [item.id]: previewUrl }))
