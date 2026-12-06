@@ -1,6 +1,6 @@
 # Clearpath Web
 
-A React and TypeScript frontend for the motor claim workflow. The Vite dev server proxies same-origin `/api/v1` requests to FastAPI at `127.0.0.1:8000`. Authentication uses the backend session cookie.
+A React and TypeScript frontend for the motor claim workflow. The Vite dev server proxies same-origin `/api/v1` requests to FastAPI at `127.0.0.1:8123`. Authentication uses the backend session cookie.
 
 ## Start the web app
 
@@ -13,7 +13,7 @@ first. Then run this from the frontend directory:
 docker compose up -d --build --wait
 ```
 
-Open http://127.0.0.1:8080 and use the [demo sign-ins](../README.md#demo-sign-ins).
+Open http://127.0.0.1:8124 and use the [demo sign-ins](../README.md#demo-sign-ins).
 The image builds from the pnpm lockfile and serves the static app with Nginx.
 Nginx forwards `/api/v1` to the backend over the shared Docker network, so no
 local Node installation, Vite server, or browser CORS setup is needed.
@@ -50,4 +50,4 @@ Vehicle photo categories accept JPEG or PNG; documents may also be readable PDFs
 - `pnpm build` type-checks and creates the production bundle in `dist/`.
 - `pnpm lint` runs Oxlint.
 - To deploy the frontend against a separate API origin, set `VITE_API_BASE_URL` before building and configure credentialed CORS on the API. See the [Caddy deployment instructions](../README.md#serve-over-https-with-caddy). When unset, the app defaults to same-origin `/api/v1`.
-- If Vite reports `ECONNREFUSED`, check http://127.0.0.1:8000/api/v1/ready before retrying.
+- If Vite reports `ECONNREFUSED`, check http://127.0.0.1:8123/api/v1/ready before retrying.
