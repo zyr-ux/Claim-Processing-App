@@ -62,6 +62,7 @@ def seed_demo() -> None:
                 policy = dict(record)
                 policy["effective_from"] = date.fromisoformat(policy["effective_from"])
                 policy["effective_to"] = date.fromisoformat(policy["effective_to"])
+                policy.setdefault("active", True)
                 db.add(Policy(**policy))
 
 

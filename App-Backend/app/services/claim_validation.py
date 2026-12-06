@@ -25,6 +25,7 @@ def validate_submission(
             select(Policy).where(
                 Policy.policy_number == claim.policy_number,
                 Policy.insurer_id == claimant.insurer_id,
+                Policy.active.is_(True),
             )
         )
     )

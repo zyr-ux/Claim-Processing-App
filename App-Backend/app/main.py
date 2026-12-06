@@ -1,5 +1,8 @@
 from contextlib import asynccontextmanager
 from uuid import uuid4
+import asyncio
+from contextlib import suppress
+from app.services.reference_jobs import recover_reference_jobs
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -8,9 +11,11 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.admin import router as admin_router
 from app.api.routes.claims import router as claims_router
 from app.api.routes.evidence import router as evidence_router
 from app.api.routes.health import router as health_router
+from app.api.routes.tools import router as tools_router
 from app.core.config import Settings, get_settings
 from app.db.session import create_session_factory
 from app.schemas.common import ErrorEnvelope
@@ -38,8 +43,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        yield
-        app_engine.dispose()
+        async def worker():
+            while True:
+                try:
+                    await asyncio.to_thread(recover_reference_jobs, session_factory)
+                except Exception:
+                    pass
+                await asyncio.sleep(15)
+        task = asyncio.create_task(worker())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+            app_engine.dispose()
 
     app = FastAPI(
         title="Motor Claim Processing Assistant",
@@ -120,6 +138,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(claims_router, prefix="/api/v1")
     app.include_router(evidence_router, prefix="/api/v1")
+    app.include_router(admin_router, prefix="/api/v1")
+    app.include_router(tools_router, prefix="/api/v1")
     return app
 
 

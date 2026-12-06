@@ -11,13 +11,17 @@ from sqlalchemy import (
     Integer,
     JSON,
     LargeBinary,
+    Numeric,
     String,
     Text,
     Time,
     UniqueConstraint,
+    Index,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from pgvector.sqlalchemy import Vector
 
 from app.db.base import Base
 
@@ -76,6 +80,13 @@ class Policy(Base):
     __tablename__ = "policies"
     __table_args__ = (
         UniqueConstraint("policy_number", "version", name="uq_policy_number_version"),
+        Index(
+            "uq_active_policy_per_insurer",
+            "insurer_id",
+            "policy_number",
+            unique=True,
+            postgresql_where=text("active"),
+        ),
         CheckConstraint("effective_from <= effective_to", name="ck_policy_period"),
         CheckConstraint(
             "voluntary_excess_paise >= 0", name="ck_policy_excess_nonnegative"
@@ -95,6 +106,161 @@ class Policy(Base):
     young_driver_excess: Mapped[bool] = mapped_column(Boolean, default=False)
     use_type: Mapped[str] = mapped_column(String(30), default="private")
     period_limit_paise: Mapped[int] = mapped_column(Integer, default=30_000_000)
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class PolicySource(Base):
+    __tablename__ = "policy_sources"
+    __table_args__ = (
+        UniqueConstraint("policy_id", "version", "sha256", name="uq_policy_source_hash"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    policy_id: Mapped[str] = mapped_column(ForeignKey("policies.id", ondelete="RESTRICT"), index=True)
+    version: Mapped[str] = mapped_column(String(40))
+    source_name: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str] = mapped_column(String(64))
+    source_text: Mapped[str] = mapped_column(Text)
+    pdf_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)
+    rendered_sha256: Mapped[str | None] = mapped_column(String(64))
+    section_pages: Mapped[dict[str, int] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PolicyChunk(Base):
+    __tablename__ = "policy_chunks"
+    __table_args__ = (
+        UniqueConstraint("source_id", "chunk_id", name="uq_policy_chunk_source_id"),
+        CheckConstraint("page_number >= 1", name="ck_policy_chunk_page_positive"),
+        CheckConstraint(
+            "effective_from <= effective_to", name="ck_policy_chunk_period"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    source_id: Mapped[str] = mapped_column(ForeignKey("policy_sources.id", ondelete="CASCADE"), index=True)
+    policy_id: Mapped[str] = mapped_column(ForeignKey("policies.id", ondelete="RESTRICT"), index=True)
+    chunk_id: Mapped[str] = mapped_column(String(64))
+    version: Mapped[str] = mapped_column(String(40))
+    section: Mapped[str] = mapped_column(String(255))
+    page_number: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    embedding_model: Mapped[str | None] = mapped_column(String(120))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(384))
+    effective_from: Mapped[date] = mapped_column(Date)
+    effective_to: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClaimAssessment(Base):
+    __tablename__ = "claim_assessments"
+    __table_args__ = (
+        UniqueConstraint("claim_id", "version", name="uq_claim_assessment_version"),
+        CheckConstraint("version >= 1", name="ck_claim_assessment_version_positive"),
+        CheckConstraint("claim_revision >= 1", name="ck_claim_assessment_revision_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    claim_id: Mapped[str] = mapped_column(ForeignKey("claims.id", ondelete="RESTRICT"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    claim_revision: Mapped[int] = mapped_column(Integer)
+    policy_id: Mapped[str | None] = mapped_column(ForeignKey("policies.id", ondelete="RESTRICT"))
+    evidence_ids: Mapped[list[str]] = mapped_column(JSON)
+    result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RateCardVersion(Base):
+    __tablename__ = "rate_card_versions"
+    __table_args__ = (
+        UniqueConstraint("name", "source_sha256", name="uq_rate_card_source"),
+        Index(
+            "uq_single_active_rate_card",
+            text("(active)"),
+            unique=True,
+            postgresql_where=text("active"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(80))
+    source_name: Mapped[str] = mapped_column(String(255))
+    source_sha256: Mapped[str] = mapped_column(String(64))
+    active: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    imported_by: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RateCardItem(Base):
+    __tablename__ = "rate_card_items"
+    __table_args__ = (
+        UniqueConstraint("version_id", "item_code", name="uq_rate_card_item_code"),
+        CheckConstraint("parts_inr >= 0", name="ck_rate_card_parts_nonnegative"),
+        CheckConstraint("labour_hours >= 0", name="ck_rate_card_hours_nonnegative"),
+        CheckConstraint("labour_rate_inr_per_hour >= 0", name="ck_rate_card_labour_nonnegative"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    version_id: Mapped[str] = mapped_column(ForeignKey("rate_card_versions.id", ondelete="CASCADE"), index=True)
+    item_code: Mapped[str] = mapped_column(String(40))
+    component: Mapped[str] = mapped_column(String(120))
+    repair_action: Mapped[str] = mapped_column(String(40))
+    parts_inr: Mapped[Any] = mapped_column(Numeric(12, 2))
+    labour_hours: Mapped[Any] = mapped_column(Numeric(8, 2))
+    labour_rate_inr_per_hour: Mapped[Any] = mapped_column(Numeric(12, 2))
+
+
+class ReferenceImportJob(Base):
+    __tablename__ = "reference_import_jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="ck_reference_job_status"),
+        CheckConstraint("attempts >= 0", name="ck_reference_job_attempts"),
+        UniqueConstraint("actor_id", "kind", "idempotency_key", name="uq_reference_job_idempotency"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    kind: Mapped[str] = mapped_column(String(40))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    input_data: Mapped[dict[str, Any]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    error_code: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReviewDecision(Base):
+    __tablename__ = "review_decisions"
+    __table_args__ = (
+        UniqueConstraint("claim_id", "expected_revision", name="uq_review_decision_revision"),
+        CheckConstraint("decision IN ('approve_for_progression', 'return_for_information', 'escalate', 'close')", name="ck_review_decision_value"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    claim_id: Mapped[str] = mapped_column(ForeignKey("claims.id", ondelete="RESTRICT"), index=True)
+    assessment_id: Mapped[str] = mapped_column(ForeignKey("claim_assessments.id", ondelete="RESTRICT"))
+    expected_revision: Mapped[int] = mapped_column(Integer)
+    decision: Mapped[str] = mapped_column(String(40))
+    rationale: Mapped[str] = mapped_column(String(2000))
+    override_details: Mapped[str | None] = mapped_column(String(2000))
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClaimNote(Base):
+    __tablename__ = "claim_notes"
+    __table_args__ = (CheckConstraint("audience IN ('internal', 'claimant')", name="ck_claim_note_audience"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    claim_id: Mapped[str] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    audience: Mapped[str] = mapped_column(String(20))
+    content: Mapped[str] = mapped_column(String(4000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Claim(Base):
@@ -207,6 +373,7 @@ class EvidenceRequest(Base):
     reason: Mapped[str] = mapped_column(String(1000))
     response_text: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(20), default="open")
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

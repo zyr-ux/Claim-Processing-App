@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import Actor, get_actor, require_csrf, require_roles
-from app.db.models import AuditEvent, Claim, EvidenceRequest, User
+from app.db.models import AuditEvent, Claim, ClaimAssessment, EvidenceRequest, User
 from app.db.session import get_db
 from app.schemas.claim import (
     AssignmentInput,
@@ -19,12 +19,80 @@ from app.schemas.claim import (
     SubmitClaim,
     TimelineEvent,
 )
+from app.schemas.policy import PolicySearchInput, PolicySearchResult
+from app.schemas.assessment import AssessmentInput, AssessmentRead
+from app.schemas.review import ReviewDecisionInput, ReviewDecisionRead
 from app.repositories.claims import get_scoped_claim, scoped_claims
 from app.services.claim_validation import validate_submission
 from app.services.idempotency import reserve_idempotency
 from app.services.revisions import record_claim_revision
+from app.retrieval.retriever import retrieve_policy_context
+from app.services.assessments import create_assessment
+from app.services.reviews import decide_review
 
 router = APIRouter(prefix="/claims", tags=["claims"])
+
+
+@router.post("/{claim_id}/policy/search", response_model=list[PolicySearchResult])
+def search_policy(
+    claim_id: str,
+    payload: PolicySearchInput,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+):
+    return retrieve_policy_context(
+        db,
+        actor,
+        claim_id=claim_id,
+        question=payload.question,
+        top_k=payload.candidate_limit,
+        top_n=payload.result_limit,
+    )
+
+
+@router.post("/{claim_id}/assessments", status_code=201)
+def create_claim_assessment(
+    claim_id: str,
+    payload: AssessmentInput,
+    actor: Actor = Depends(require_csrf),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Header(min_length=8, max_length=128, alias="Idempotency-Key"),
+):
+    return create_assessment(db, actor, claim_id, payload, idempotency_key)
+
+
+@router.get("/{claim_id}/assessments", response_model=list[AssessmentRead])
+def list_claim_assessments(
+    claim_id: str,
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+):
+    get_scoped_claim(db, actor, claim_id)
+    return list(
+        db.scalars(
+            select(ClaimAssessment)
+            .where(ClaimAssessment.claim_id == claim_id)
+            .order_by(ClaimAssessment.version.desc())
+        )
+    )
+
+
+@router.post(
+    "/{claim_id}/review-decisions",
+    response_model=ReviewDecisionRead,
+    status_code=201,
+)
+def create_claim_review_decision(
+    claim_id: str,
+    payload: ReviewDecisionInput,
+    actor: Actor = Depends(require_csrf),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Header(min_length=8, max_length=128, alias="Idempotency-Key"),
+):
+    if actor.role != "supervisor":
+        raise HTTPException(status_code=403, detail="Only supervisors can decide reviews")
+    claim = get_scoped_claim(db, actor, claim_id, for_update=True)
+    return decide_review(db, actor, claim, payload, idempotency_key)
 
 
 def add_audit(
@@ -220,6 +288,7 @@ def list_evidence_requests(
             response_text=request.response_text,
             status=request.status,
             created_at=request.created_at,
+            due_at=request.due_at,
         )
         for request in requests
     ]
@@ -261,6 +330,7 @@ def request_information(
         requested_by=actor.id,
         checklist=payload.checklist,
         reason=payload.reason,
+        due_at=payload.due_at,
     )
     claim.status = "pending_information"
     claim.revision += 1

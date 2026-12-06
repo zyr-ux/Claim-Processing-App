@@ -156,6 +156,7 @@ class EvidenceRequestInput(BaseModel):
     expected_revision: int = Field(ge=1)
     checklist: str = Field(min_length=3, max_length=4000)
     reason: str = Field(min_length=3, max_length=1000)
+    due_at: datetime | None = None
 
 
 class EvidenceRequestRead(BaseModel):
@@ -168,6 +169,7 @@ class EvidenceRequestRead(BaseModel):
     response_text: str | None
     status: str
     created_at: datetime
+    due_at: datetime | None = None
 
 
 class EvidenceRead(BaseModel):
