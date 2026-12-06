@@ -11,15 +11,36 @@ Compose overrides the database URL and evidence directory for the container.
 
 ```sh
 docker compose up -d --build --wait
-docker compose exec -T api python -m app.scripts.seed_demo --local-demo
 curl --fail http://127.0.0.1:8123/api/v1/ready
 ```
+
+### Seed the demo accounts
+
+From this backend directory:
+
+1. Stop the backend stack with `docker compose down`. Do not add `-v`;
+   that would remove the database and evidence volumes. If the frontend is still
+   attached to `clearpath-web`, Docker may leave the shared network in place.
+2. Edit the backend `.env` (or the file selected by `CLAIMS_ENV_FILE`) and set
+   `APP_ENV=development`. Keep `COOKIE_SECURE=true` if you access the app over HTTPS.
+3. Rebuild and start the backend, then run the seed script inside the running API container:
+
+   ```sh
+   docker compose up -d --build --wait
+   docker compose exec -T api python -m app.scripts.seed_demo --local-demo
+   ```
+
+4. Sign in with a [demo account](../README.md#demo-sign-ins). If the backend
+   previously ran in production mode, restore `APP_ENV=production` and run
+   `docker compose up -d --wait` to apply it. This does not remove the demo accounts.
 
 The demo seed creates the [three demo sign-ins](../README.md#demo-sign-ins),
 the `DEMO1234` policy schedule and its searchable policy text. It imports the bundled
 synthetic repair rate card if none is active. The first ingestion may download
-the embedding model. The command is development-only and can be rerun without
-duplicating demo records. It does not replace another active rate card.
+the embedding model. You can rerun the command without duplicating demo records.
+It resets the built-in demo accounts to their documented passwords and does not
+replace another active rate card. Use these public credentials only in a private
+demo environment; the accounts remain in the database after the command exits.
 
 Compose runs migrations after PostgreSQL is healthy and starts the API only
 after migrations complete. The backend owns the shared `clearpath-web` network;
