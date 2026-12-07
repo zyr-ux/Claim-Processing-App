@@ -64,7 +64,7 @@ def test_assessment_retry_and_atomic_publication(actors, assigned_claim, monkeyp
 
         with monkeypatch.context() as patch:
             patch.setattr(
-                ai_jobs, "_propose_assessment", lambda *args: {"proposal": {}}
+                ai_jobs, "prepare_claim_assessment", lambda *args: {"proposal": {}}
             )
             patch.setattr(ai_jobs, "_publish_assessment", fail_after_publish)
             ai_jobs._run_locked(sessions, job_id)
