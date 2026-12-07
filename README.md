@@ -2,27 +2,30 @@
 
 [![App-Backend Tests](https://img.shields.io/github/actions/workflow/status/zyr-ux/Claim-Processing-App/app-backend-ci.yml?label=App-Backend%20Tests)](https://github.com/zyr-ux/Claim-Processing-App/actions/workflows/app-backend-ci.yml)
 
-Clearpath is a local motor insurance claim demo. A claimant submits evidence, an assigned handler prepares a cited assessment, and a supervisor records a human review decision. Claimants can sign back in to track progress and see the assessment. Estimates are indicative, not settlement offers.
+Clearpath is a local motor insurance claim processing application. A claimant submits a claim and evidence, an assigned handler (adjuster) prepares a policy-cited assessment, and a supervisor records a human review decision. Claimants can sign back in to track timeline progress and view assessment outcomes.
+
+## Projects
 
 | Project | Responsibility |
 | --- | --- |
-| [Backend](App-Backend/README.md) | FastAPI, PostgreSQL/pgvector, private evidence, assessments, and audit history |
-| [Frontend](App-Frontend-Web/README.md) | React and TypeScript workspaces for claimants, handlers, and supervisors |
+| [Backend](App-Backend/) | FastAPI, PostgreSQL 16 + `pgvector`, private evidence storage, deterministic rules, AI assessment jobs, and audit history |
+| [Frontend](App-Frontend-Web/) | React + TypeScript workspaces for claimants, handlers, and supervisors |
 
-## Run the demo
+---
 
-1. Follow the [backend setup](App-Backend/README.md#run-with-docker-compose), including the demo seed command.
-2. Start the separate [frontend Compose stack](App-Frontend-Web/README.md#run-with-docker-compose) and open http://127.0.0.1:8124.
-3. Sign in below. Use the seeded vehicle **DEMO1234** to start a claim. Sign out before switching roles.
+## Run the Demo
+
+1. **Start and seed the backend**: Follow the [backend Docker Compose setup](App-Backend/README.md#run-with-docker-compose), including [seeding the demo accounts](App-Backend/README.md#seed-the-demo-accounts).
+2. **Start the frontend**: Start the separate [frontend Compose stack](App-Frontend-Web/README.md#run-with-docker-compose) and open `http://127.0.0.1:8124`.
+3. **Walk through a claim**: Sign in with a demo account below, use the seeded vehicle **`DEMO1234`** to file a claim, and sign out before switching roles.
+
+---
 
 ## Demo sign-ins
 
-Compose creates the database and applies migrations, but does not create demo
-accounts. The demo seeder requires `APP_ENV=development`. See the
-[backend seeding walkthrough](App-Backend/README.md#seed-the-demo-accounts)
-for how to switch modes, rebuild the API, and run the seed command.
+Compose creates the database and applies migrations, but does not seed user accounts automatically. The demo seeder requires `APP_ENV=development` (see the [backend seeding walkthrough](App-Backend/README.md#seed-the-demo-accounts)).
 
-**Password for all three accounts: `password`.**
+**Password for all three accounts:** `password`
 
 | Role | Email |
 | --- | --- |
@@ -30,17 +33,14 @@ for how to switch modes, rebuild the API, and run the seed command.
 | Handler (adjuster) | `handler@example.com` |
 | Supervisor | `supervisor@example.com` |
 
-These credentials are public. Seed them only in a private demo environment with
-synthetic claims and evidence. Returning the API to production mode does not
-disable accounts already seeded. There is no public signup.
 
-See the [walkthrough](App-Frontend-Web/README.md#walk-through-a-claim), [API examples](App-Backend/docs/api-examples.md), and [project plan](PLAN.md).
+---
 
 ## Serve over HTTPS with Caddy
 
-Run Caddy on the **same host** as the two Compose stacks. Replace `example.com` throughout this section with your own domain, keeping the `claims` and `claims-api` subdomains. Keep the default loopback ports (frontend `8124`, API `8123`) or adjust the upstreams below.
+Run Caddy on the **same host** as both Compose stacks. Replace `example.com` with your own domain, keeping the `claims` and `claims-api` subdomains and default loopback ports (frontend `8124`, API `8123`).
 
-Put these site blocks in your Caddy configuration:
+### 1. Caddyfile
 
 ```caddyfile
 claims.example.com {
@@ -55,8 +55,10 @@ claims-api.example.com {
 }
 ```
 
-1. Point DNS for `claims.example.com` and `claims-api.example.com` at the Caddy host and make ports 80 and 443 reachable.
-2. Set these values in the backend environment alongside a unique session secret and your provider configuration:
+### 2. Environment & Deployment
+
+1. **DNS & firewall**: Point `claims.example.com` and `claims-api.example.com` at the Caddy host with ports `80` and `443` reachable.
+2. **Backend `.env`**: Use a separate production database, privately provisioned accounts (never the public demo logins), a strong `SESSION_SECRET`, and:
 
    ```dotenv
    APP_ENV=production
@@ -65,8 +67,6 @@ claims-api.example.com {
    ALLOWED_ORIGINS=["https://claims.example.com"]
    ```
 
-   Use a separate production database and privately provisioned accounts, not the publicly documented local demo logins or a database already seeded with them.
-3. In the frontend directory, set `VITE_API_BASE_URL=https://claims-api.example.com/api/v1/` in a local `.env` file and run `docker compose up -d --build --wait` after starting the backend stack. Vite embeds the URL at build time, so rebuild the frontend if it changes.
-4. Load the Caddyfile (validate first with `caddy validate --config Caddyfile --adapter caddyfile`). Caddy will manage HTTPS when public DNS and certificate validation are available.
+3. **Frontend `.env`**: Set `VITE_API_BASE_URL=https://claims-api.example.com/api/v1/` and run `docker compose up -d --build --wait` after the backend is up (Vite embeds this URL at build time).
+4. **Start Caddy**: Validate with `caddy validate --config Caddyfile --adapter caddyfile` and reload Caddy. Verify readiness at `https://claims-api.example.com/api/v1/ready`.
 
-The production frontend calls `https://claims-api.example.com/api/v1/` directly, including evidence downloads. The API allows credentialed CORS from `https://claims.example.com` via `ALLOWED_ORIGINS`. Cookies remain scoped to the API host; they do not need a shared cookie domain. Check `https://claims-api.example.com/api/v1/ready` after deployment.
