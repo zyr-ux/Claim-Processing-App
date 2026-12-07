@@ -26,7 +26,7 @@ def test_assessment_versions_and_supervisor_decisions(
     path = f"{claim}/assess"
     assessment = call(handler, "POST", path, 201, key="assessment", json=inputs)
     assert call(handler, "POST", path, 201, key="assessment", json=inputs) == assessment
-    assert len(call(handler, "GET", path)) == 1
+    assert len(call(handler, "GET", f"{claim}/assessments")) == 1
     estimate = assessment["result"]["estimate"]
     assert Decimal(estimate["training_tax"]) == Decimal("4100.40")
     assert Decimal(estimate["total_excess_applied_once"]) == 5000
