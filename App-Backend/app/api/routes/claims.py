@@ -128,7 +128,6 @@ def search_policy(
     )
 
 
-@router.post("/{claim_id}/assessments", status_code=201)
 @router.post("/{claim_id}/assess", status_code=201)
 def create_claim_assessment(
     claim_id: str,
@@ -325,7 +324,6 @@ def update_claim(
     return result
 
 
-@router.post("/{claim_id}/submit", response_model=ClaimRead)
 @router.post("/{claim_id}/validate", response_model=ClaimRead)
 def submit_claim(
     claim_id: str,

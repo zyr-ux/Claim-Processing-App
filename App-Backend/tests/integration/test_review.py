@@ -23,7 +23,7 @@ def test_assessment_versions_and_supervisor_decisions(
             for item in ("BUMP-F", "LAMP-F")
         ],
     }
-    path = f"{claim}/assessments"
+    path = f"{claim}/assess"
     assessment = call(handler, "POST", path, 201, key="assessment", json=inputs)
     assert call(handler, "POST", path, 201, key="assessment", json=inputs) == assessment
     assert len(call(handler, "GET", path)) == 1
@@ -73,7 +73,7 @@ def test_assessment_versions_and_supervisor_decisions(
             "response_text": "A verified source confirms paid carriage.",
         },
     )
-    call(owner, "POST", f"{claim}/submit", json=revision())
+    call(owner, "POST", f"{claim}/validate", json=revision())
     updated = call(
         handler,
         "POST",

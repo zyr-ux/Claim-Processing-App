@@ -143,7 +143,7 @@ def assigned_claim(actors, claim_case, uploaded_evidence):
     owner, supervisor = clients["owner"], clients["supervisor"]
     _, claim, revision = claim_case
     assert (
-        call(owner, "POST", f"{claim}/submit", json=revision())["status"]
+        call(owner, "POST", f"{claim}/validate", json=revision())["status"]
         == "under_assessment"
     )
     call(

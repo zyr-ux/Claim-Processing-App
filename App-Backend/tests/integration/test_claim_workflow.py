@@ -80,7 +80,7 @@ def test_information_request_and_resubmission(actors, assigned_claim):
             "reason": "Assess collision",
         },
     )
-    call(owner, "POST", f"{claim}/submit", 409, json=revision())
+    call(owner, "POST", f"{claim}/validate", 409, json=revision())
     call(
         owner,
         "POST",
@@ -89,7 +89,7 @@ def test_information_request_and_resubmission(actors, assigned_claim):
         json={**revision(), "response_text": "Vehicle was stationary."},
     )
     assert (
-        call(owner, "POST", f"{claim}/submit", json=revision())["status"]
+        call(owner, "POST", f"{claim}/validate", json=revision())["status"]
         == "under_assessment"
     )
     assert call(owner, "GET", f"{claim}/timeline")
@@ -102,7 +102,7 @@ def test_theft_requires_police_and_ownership_evidence(actors, draft):
     theft_submission = call(
         owner,
         "POST",
-        f"{theft_path}/submit",
+        f"{theft_path}/validate",
         json={"expected_revision": theft["revision"]},
     )
     assert theft_submission["status"] == "pending_information"
