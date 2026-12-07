@@ -295,7 +295,7 @@ function ClaimDetail({ claim: initialClaim, session, onBack, onDeleted, onChange
         })
         current = await api<Claim>(`/claims/${claim.id}`)
       }
-      const updated = await api<Claim>(`/claims/${claim.id}/submit`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({ expected_revision: current.revision }) })
+      const updated = await api<Claim>(`/claims/${claim.id}/validate`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey() }, body: JSON.stringify({ expected_revision: current.revision }) })
       setClaim(updated)
       await loadDetail()
       await onChange(updated.status === 'pending_information' ? 'The claim still needs information. Review the updated checklist below.' : 'Claim submitted. Its status will update as it moves through review.')
