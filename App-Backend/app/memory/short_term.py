@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -37,3 +38,13 @@ def purge_expired_chat_turns(db: Session, *, now: datetime | None = None) -> int
         db.delete(turn)
     db.commit()
     return len(expired)
+
+
+def to_langchain_messages(messages: Iterable[dict]) -> list[BaseMessage]:
+    converted: list[BaseMessage] = []
+    for message in build_short_term_context(messages):
+        if message["role"] == "user":
+            converted.append(HumanMessage(content=message["content"]))
+        else:
+            converted.append(AIMessage(content=message["content"]))
+    return converted

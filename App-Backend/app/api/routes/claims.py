@@ -23,17 +23,15 @@ from app.schemas.claim import (
 )
 from app.schemas.policy import PolicySearchInput, PolicySearchResult
 from app.schemas.assessment import AssessmentInput, AssessmentRead
-from app.schemas.ai_jobs import AIJobRead, ChatJobInput, ImageObservationJobInput
-from app.schemas.review import ReviewDecisionInput, ReviewDecisionRead
+from app.schemas.ai_jobs import AIJobRead, ImageObservationJobInput
 from app.repositories.claims import get_scoped_claim, scoped_claims
 from app.services.claim_validation import validate_submission
 from app.services.idempotency import reserve_idempotency
 from app.services.revisions import record_claim_revision
 from app.retrieval.retriever import retrieve_policy_context
 from app.services.assessments import create_assessment
-from app.services.reviews import decide_review
 from app.db.models import Evidence
-from app.services.ai_jobs import enqueue_ai_job, get_ai_job
+from app.services.ai_jobs import enqueue_ai_job
 from app.services.file_storage import delete_upload
 
 router = APIRouter(prefix="/claims", tags=["claims"])
@@ -80,19 +78,6 @@ def list_adjusters(
     return [dict(row._mapping) for row in rows]
 
 
-@router.post("/{claim_id}/chat", response_model=AIJobRead, status_code=202)
-def enqueue_claim_chat(
-    claim_id: str,
-    payload: ChatJobInput,
-    actor: Actor = Depends(require_csrf),
-    db: Session = Depends(get_db),
-    idempotency_key: str = Header(min_length=8, max_length=128, alias="Idempotency-Key"),
-):
-    job = enqueue_ai_job(db, actor, claim_id, "chat", idempotency_key,
-                         {"question": payload.question})
-    return job
-
-
 @router.post("/{claim_id}/assessment-jobs", response_model=AIJobRead, status_code=202)
 def enqueue_assessment_job(
     claim_id: str,
@@ -126,11 +111,6 @@ def enqueue_image_observation(
     return job
 
 
-@router.get("/jobs/{job_id}", response_model=AIJobRead)
-def read_ai_job(job_id: str, actor: Actor = Depends(get_actor), db: Session = Depends(get_db)):
-    return get_ai_job(db, actor, job_id)
-
-
 @router.post("/{claim_id}/policy/search", response_model=list[PolicySearchResult])
 def search_policy(
     claim_id: str,
@@ -149,6 +129,7 @@ def search_policy(
 
 
 @router.post("/{claim_id}/assessments", status_code=201)
+@router.post("/{claim_id}/assess", status_code=201)
 def create_claim_assessment(
     claim_id: str,
     payload: AssessmentInput,
@@ -173,40 +154,6 @@ def list_claim_assessments(
             .order_by(ClaimAssessment.version.desc())
         )
     )
-
-
-@router.post(
-    "/{claim_id}/review-decisions",
-    response_model=ReviewDecisionRead,
-    status_code=201,
-)
-def create_claim_review_decision(
-    claim_id: str,
-    payload: ReviewDecisionInput,
-    actor: Actor = Depends(require_csrf),
-    db: Session = Depends(get_db),
-    idempotency_key: str = Header(min_length=8, max_length=128, alias="Idempotency-Key"),
-):
-    if actor.role != "supervisor":
-        raise HTTPException(status_code=403, detail="Only supervisors can decide reviews")
-    claim = get_scoped_claim(db, actor, claim_id, for_update=True)
-    return decide_review(db, actor, claim, payload, idempotency_key)
-
-
-@router.get("/{claim_id}/review-decisions", response_model=list[ReviewDecisionRead])
-def list_claim_review_decisions(
-    claim_id: str,
-    actor: Actor = Depends(require_roles("adjuster", "supervisor")),
-    db: Session = Depends(get_db),
-    limit: int = Query(default=50, ge=1, le=100),
-):
-    get_scoped_claim(db, actor, claim_id)
-    return list(db.scalars(
-        select(ReviewDecision)
-        .where(ReviewDecision.claim_id == claim_id)
-        .order_by(ReviewDecision.created_at.desc(), ReviewDecision.id.desc())
-        .limit(limit)
-    ))
 
 
 def add_audit(
@@ -379,6 +326,7 @@ def update_claim(
 
 
 @router.post("/{claim_id}/submit", response_model=ClaimRead)
+@router.post("/{claim_id}/validate", response_model=ClaimRead)
 def submit_claim(
     claim_id: str,
     payload: SubmitClaim,

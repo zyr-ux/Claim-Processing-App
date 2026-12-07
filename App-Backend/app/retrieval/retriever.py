@@ -1,7 +1,13 @@
+from collections.abc import Sequence
 from io import BytesIO
 import hashlib
+from typing import Any
 
 from fastapi import HTTPException
+from langchain_core.callbacks import CallbackManagerForRetrieverRun
+from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever
+from pydantic import ConfigDict
 from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -58,13 +64,17 @@ def retrieve_policy_context(
         else {}
     )
     candidates = []
+    parsed_pages: dict[str, Sequence[Any]] = {}
     for chunk in chunks:
         source = sources.get(chunk.source_id)
         if source is None or source.pdf_bytes is None:
             continue
         if hashlib.sha256(source.pdf_bytes).hexdigest() != source.rendered_sha256:
             continue
-        pages = PdfReader(BytesIO(source.pdf_bytes)).pages
+        pages = parsed_pages.get(chunk.source_id)
+        if pages is None:
+            pages = PdfReader(BytesIO(source.pdf_bytes)).pages
+            parsed_pages[chunk.source_id] = pages
         if not 1 <= chunk.page_number <= len(pages):
             continue
         actual_page = pages[chunk.page_number - 1].extract_text() or ""
@@ -86,3 +96,38 @@ def retrieve_policy_context(
         )
     db.rollback()
     return rerank(question, candidates, top_n=top_n)
+
+
+class PolicyContextRetriever(BaseRetriever):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    db: Session
+    actor: Actor
+    claim_id: str
+    top_k: int = 20
+    top_n: int = 5
+
+    def _get_relevant_documents(
+        self,
+        query: str,
+        *,
+        run_manager: CallbackManagerForRetrieverRun,
+    ) -> list[Document]:
+        chunks = retrieve_policy_context(
+            self.db,
+            self.actor,
+            claim_id=self.claim_id,
+            question=query,
+            top_k=self.top_k,
+            top_n=self.top_n,
+        )
+        return [
+            Document(
+                page_content=item["content"],
+                metadata={
+                    "chunk_id": item["chunk_id"],
+                    "citation": item["citation"],
+                },
+            )
+            for item in chunks
+        ]

@@ -15,9 +15,11 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.admin import router as admin_router
+from app.api.routes.chat import router as chat_router
 from app.api.routes.claims import router as claims_router
 from app.api.routes.evidence import router as evidence_router
 from app.api.routes.health import router as health_router
+from app.api.routes.review import router as review_router
 from app.api.routes.tools import router as tools_router
 from app.api.routes.memory import router as memory_router
 from app.core.config import Settings, get_settings
@@ -143,6 +145,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(claims_router, prefix="/api/v1")
+    app.include_router(chat_router, prefix="/api/v1")
+    app.include_router(review_router, prefix="/api/v1")
     app.include_router(evidence_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1")
     app.include_router(tools_router, prefix="/api/v1")
