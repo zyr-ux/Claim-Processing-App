@@ -43,7 +43,7 @@ def test_assessment_retry_and_atomic_publication(actors, assigned_claim, monkeyp
             raise TimeoutError()
 
         with monkeypatch.context() as patch:
-            patch.setattr(ai_jobs, "_propose_assessment", timeout)
+            patch.setattr(ai_jobs, "prepare_claim_assessment", timeout)
             ai_jobs._run_locked(sessions, job_id)
         with sessions.begin() as db:
             job = db.get(ReferenceImportJob, job_id)
