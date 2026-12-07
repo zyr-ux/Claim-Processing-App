@@ -3,6 +3,7 @@ import argparse
 import os
 import sys
 from datetime import date
+from typing import Any
 from pathlib import Path
 
 from argon2 import PasswordHasher
@@ -93,7 +94,7 @@ def seed_demo(*, local_demo: bool = False) -> None:
                 )
             )
             if not exists:
-                policy = dict(record)
+                policy: dict[str, Any] = dict(record)
                 policy["effective_from"] = date.fromisoformat(policy["effective_from"])
                 policy["effective_to"] = date.fromisoformat(policy["effective_to"])
                 policy.setdefault("active", True)

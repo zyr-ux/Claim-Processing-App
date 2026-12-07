@@ -1,6 +1,3 @@
-from pathlib import Path
-
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
