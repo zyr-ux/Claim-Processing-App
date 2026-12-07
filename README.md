@@ -1,5 +1,7 @@
 # Clearpath Motor Claims
 
+[![App-Backend Tests](https://img.shields.io/github/actions/workflow/status/zyr-ux/Claim-Processing-App/app-backend-ci.yml?label=App-Backend%20Tests)](https://github.com/zyr-ux/Claim-Processing-App/actions/workflows/app-backend-ci.yml)
+
 Clearpath is a local motor insurance claim demo. A claimant submits evidence, an assigned handler prepares a cited assessment, and a supervisor records a human review decision. Claimants can sign back in to track progress and see the assessment. Estimates are indicative, not settlement offers.
 
 | Project | Responsibility |

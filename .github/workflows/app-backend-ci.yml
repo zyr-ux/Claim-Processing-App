@@ -1,0 +1,113 @@
+name: App Backend CI
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "App-Backend/**"
+      - ".github/workflows/app-backend-ci.yml"
+  pull_request:
+    paths:
+      - "App-Backend/**"
+      - ".github/workflows/app-backend-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: app-backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-type-unit:
+    name: Lint, Type Check & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: App-Backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "App-Backend/uv.lock"
+
+      - name: Set up Python
+        run: uv python install
+
+      - name: Install locked dependencies
+        run: uv sync --frozen
+
+      - name: Run ruff lint
+        run: uv run ruff check app/ tests/
+
+      - name: Run ty type check
+        run: uv run ty check app/
+
+      - name: Run unit tests
+        run: uv run pytest tests/unit -q
+
+  integration-compose:
+    name: Compose Acceptance & Persistence Suite
+    runs-on: ubuntu-latest
+    needs: lint-type-unit
+    env:
+      COMPOSE_PROJECT_NAME: claims-ci
+      CLAIMS_API_PORT: "18000"
+      CLAIMS_DB_PORT: "15432"
+    defaults:
+      run:
+        working-directory: App-Backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CI environment
+        run: |
+          cp .env.example .env
+          sed -i 's|^SESSION_SECRET=.*|SESSION_SECRET=ci-test-session-secret-at-least-32-chars|' .env
+
+      - name: Start Postgres, run migrations, and boot API
+        run: |
+          docker compose up -d --build --wait
+          curl --fail http://127.0.0.1:${CLAIMS_API_PORT}/api/v1/ready
+
+      - name: Stage test suite and canonical policy fixture
+        run: |
+          {
+            echo '<!-- BEGIN_CANONICAL_POLICY_M1 -->'
+            cat data/policy_pack/SYNTHETIC_MOTOR_POLICY.md
+            echo '<!-- END_CANONICAL_POLICY_M1 -->'
+          } > /tmp/PLAN.md
+          docker compose cp /tmp/PLAN.md api:/tmp/PLAN.md
+          docker compose cp tests api:/tmp/tests
+          docker compose exec -T db createdb -U app claims_readiness_check
+
+      - name: Run full pytest suite against Compose stack
+        run: |
+          docker compose exec -T \
+            -e CLAIMS_TEST_API=http://127.0.0.1:8000/api/v1/ \
+            -e CLAIMS_TEST_PLAN=/tmp/PLAN.md \
+            -e CLAIMS_RESTART_RECORD=/tmp/claim.json \
+            -e CLAIMS_TEST_EMPTY_DB=claims_readiness_check \
+            api python -m pytest -p no:cacheprovider -qs /tmp/tests
+
+      - name: Restart stack and verify persistence
+        run: |
+          docker compose restart db api
+          docker compose up -d --wait api
+          docker compose exec -T \
+            -e CLAIMS_TEST_API=http://127.0.0.1:8000/api/v1/ \
+            -e CLAIMS_VERIFY_RESTART=/tmp/claim.json \
+            api python -m pytest -p no:cacheprovider -q /tmp/tests/integration/test_persistence.py::test_claim_and_evidence_survive_restart
+
+      - name: Dump Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=200
+
+      - name: Tear down Compose stack
+        if: always()
+        run: docker compose down -v --remove-orphans
